@@ -1,6 +1,6 @@
 "use client";
 
-import { alertIstIso, alertIstRelative, formatAlertIstTime } from "@/features/drive-vision/utils/alert-ist-time";
+import { alertIso, alertRelative, formatAlertTimestamp } from "@/features/drive-vision/utils/alert-ist-time";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowUpRight, Bell, Building2, Cpu, Gauge, Globe2, Layers3, RefreshCw, ShieldAlert, Siren, UserRound, UsersRound } from "lucide-react";
@@ -377,8 +377,8 @@ function RecentEvents({ rows, now }: { rows: AlertRow[]; now: Date }) {
               </StatusBadge>
             ) : null}
             {a.alarmTime ? (
-              <time dateTime={alertIstIso(a.alarmTime)} title={formatAlertIstTime(a.alarmTime)} className="text-[11px] text-ink-subtle">
-                {alertIstRelative(a.alarmTime, now)}
+              <time dateTime={alertIso(a.alarmTime)} title={formatAlertTimestamp(a.alarmTime)} className="text-[11px] text-ink-subtle">
+                {alertRelative(a.alarmTime, now)}
               </time>
             ) : null}
           </span>

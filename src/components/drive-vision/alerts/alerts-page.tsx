@@ -11,7 +11,8 @@ import { hasTenantContext } from "@/features/drive-vision/access/access-policy";
 import { useAccess } from "@/features/drive-vision/access/use-access";
 import { useApiQuery } from "@/features/drive-vision/hooks/use-api-query";
 import type { DateRangeKey } from "@/features/drive-vision/types";
-import { formatLocalDateTime, formatNumber, formatRelative, formatSeconds } from "@/features/drive-vision/utils/format";
+import { formatNumber, formatSeconds } from "@/features/drive-vision/utils/format";
+import { alertRelative, formatAlertTimestamp } from "@/features/drive-vision/utils/alert-ist-time";
 import { DATE_RANGE_OPTIONS, resolveDateRange } from "@/features/drive-vision/utils/time";
 import { PageHeader } from "../shared/page-header";
 import { Panel } from "../shared/panel";
@@ -128,8 +129,8 @@ export function AlertsPage() {
       cell: (a) =>
         a.alarmTime ? (
           <div>
-            <p className="whitespace-nowrap tabular">{formatLocalDateTime(a.alarmTime)}</p>
-            <p className="text-xs text-ink-muted">{formatRelative(a.alarmTime, now)}</p>
+            <p className="whitespace-nowrap tabular">{formatAlertTimestamp(a.alarmTime)}</p>
+            <p className="text-xs text-ink-muted">{alertRelative(a.alarmTime, now)}</p>
           </div>
         ) : (
           <span className="text-ink-subtle">—</span>

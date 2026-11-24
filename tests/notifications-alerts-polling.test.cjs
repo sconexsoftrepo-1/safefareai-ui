@@ -339,20 +339,20 @@ test("null details: time falls back to createdAt, and the link to the reference"
   const a = access(IDENTITIES.tenantAdmin);
   const n = assigned();
   const t = model.notificationTime(n);
-  assert.equal(t.iso, "2026-11-04T05:00:00Z");
+  assert.equal(t.iso, "2026-11-04T05:00:00.000Z");
   assert.notEqual(t.text, "—");
   assert.equal(model.notificationHref(a, n), "/drive-vision/alerts?kind=incidents&alarm=840");
   for (const details of [undefined, null, {}]) {
-    assert.equal(model.notificationTime({ ...n, details }).iso, n.createdAt);
+    assert.equal(model.notificationTime({ ...n, details }).iso, new Date(n.createdAt).toISOString());
     assert.doesNotThrow(() => model.notificationHref(a, { ...n, details }));
   }
   assert.equal(model.notificationTime({ id: 1 }), null, "no time at all");
 });
 
-test("alarm notifications: the vendor's clock text is shown as sent, and details.alarmId opens the alert", () => {
+test("alarm notifications: the vendor's clock digits are shown as sent (no ±5:30), and details.alarmId opens the alert", () => {
   const a = access(IDENTITIES.tenantAdmin);
   const n = aiItem();
-  same(model.notificationTime(n), { text: "2026-11-04 09:50:54", iso: "2026-11-04T04:20:54Z" });
+  same(model.notificationTime(n, new Date("2026-11-04T06:00:00Z")), { text: "9:50 AM", iso: "2026-11-04T04:20:54.000Z" });
   assert.equal(model.notificationHref(a, n), "/drive-vision/alerts?kind=incidents&alarm=837");
 });
 
@@ -369,11 +369,11 @@ test("the bell: every poll row is unread, tabs use the tab counts, other types s
   assert.match(nc, /usePolledQuery\("notifications:poll", \(signal\) => alertService\.pollNotifications\(POLL_LIMIT, signal\)\)/);
   assert.match(nc, /const unread = pollQ\.data \? poll\.unreadTotal : undefined;/, "badge from unreadTotal");
   assert.match(nc, /label="AI Events" count=\{poll\.ai\.unread\}/);
-  assert.match(nc, /label="Alarm" count=\{poll\.alarm\.unread\}/);
+  assert.match(nc, /label="Alarms" count=\{poll\.alarm\.unread\}/);
   assert.match(nc, /label="All"/);
-  assert.match(nc, /type: tab === "ALL" \? undefined : tab, unreadOnly: unreadOnly \|\| undefined, pageNumber: page, pageSize: PAGE_SIZE/, "See more");
-  assert.match(nc, /!n\.read && "bg-brand-tint\/40"/);
-  assert.match(nc, /n\.read \? "bg-transparent" : "bg-brand"/, "red dot");
+  assert.match(nc, /type: tab === "ALL" \? undefined : tab, unreadOnly: unreadOnly \|\| undefined, pageNumber: page, pageSize: PAGE_SIZE/, "All tab list");
+  assert.match(nc, /unread \? "bg-brand-tint\/30/);
+  assert.match(nc, /unread \? <span className="size-2 rounded-full bg-brand"/, "orange dot on unread rows only");
   assert.doesNotMatch(nc, /unreadCount\(\)/, "the poll replaces the separate count");
 });
 
@@ -393,7 +393,7 @@ test("read, unread and read-all: POST, no body, documented paths", async () => {
   }
 });
 
-test("See more: type, unreadOnly and paging, with the server's total", async () => {
+test("All tab list: type, unreadOnly and paging, with the server's total", async () => {
   const s = openRealm(() => ok([aiItem()], 34));
   const page = await s.svc.listNotifications({ type: "AI_EVENT", unreadOnly: true, pageNumber: 2, pageSize: 20 });
   same(s.calls[0].query, { type: "AI_EVENT", unreadOnly: "true", pageNumber: "2", pageSize: "20" });
@@ -473,7 +473,7 @@ test("severity labels are the documented scale; an unknown value isn't guessed",
 
 test("routine rows show device, terminal, alarm, time, severity and handling status; details use GET /alerts/{id}, not polled", async () => {
   const list = read("components/drive-vision/alerts/incidents.tsx");
-  for (const re of [/deviceLabel\(a\)/, /a\.terminalNo/, /alarmLabel\(a, typeById\)/, /formatAlertIstTime\(a\.alarmTime\)/, /alertIstRelative\(a\.alarmTime, shownAt\)/, /<SeverityBadge severity=\{a\.severity\} \/>/, /<HandlingBadge alert=\{a\} \/>/]) assert.match(list, re);
+  for (const re of [/deviceLabel\(a\)/, /a\.terminalNo/, /alarmLabel\(a, typeById\)/, /formatAlertTimestamp\(a\.alarmTime\)/, /alertRelative\(a\.alarmTime, shownAt\)/, /<SeverityBadge severity=\{a\.severity\} \/>/, /<HandlingBadge alert=\{a\} \/>/]) assert.match(list, re);
   assert.match(list, /useApiQuery\(id !== null \? `incidents:detail:\$\{id\}` : null, \(\) => alertService\.getAlert\(id!\)\)/, "the detail is a one-off read");
   assert.equal([...list.matchAll(/usePolledQuery\(/g)].length, 2, "the list and the other tab's total only");
   for (const label of ["Evidence", "History", "Assignee", "Driver (server)", "Terminal", "Severity"]) assert.ok(list.includes(label), label);

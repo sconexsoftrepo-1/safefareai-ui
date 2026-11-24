@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { FileVideo, ImageIcon, MapPinOff, Route as RouteIcon } from "lucide-react";
 import type { AlarmDto, AlarmTypeDto } from "@/features/drive-vision/api/types";
-import { formatLocalDateTime, formatSeconds } from "@/features/drive-vision/utils/format";
+import { formatSeconds } from "@/features/drive-vision/utils/format";
+import { formatAlertTimestamp } from "@/features/drive-vision/utils/alert-ist-time";
 import { formatLatLon } from "@/features/drive-vision/utils/geo";
 import { vehicleDetailHref } from "@/features/drive-vision/access/access-policy";
 import { DetailRow, SlideOverPanel } from "../shared/slide-over-panel";
@@ -43,7 +44,7 @@ export function EventDetailDrawer({
       onOpenChange={onOpenChange}
       width="lg"
       title={alarm ? alarmLabel(alarm, typeById) : ""}
-      description={alarm ? `${deviceLabel(alarm)}${alarm.alarmTime ? ` · ${formatLocalDateTime(alarm.alarmTime)}` : ""}` : undefined}
+      description={alarm ? `${deviceLabel(alarm)}${alarm.alarmTime ? ` · ${formatAlertTimestamp(alarm.alarmTime)}` : ""}` : undefined}
       headerExtra={
         alarm ? (
           <>
@@ -115,8 +116,8 @@ function EventDetailBody({ alarm, typeById }: { alarm: AlarmDto; typeById: Map<n
             </DetailRow>
           ) : null}
           <DetailRow label="Alarm type">{type?.label ? `${type.label}${type.code ? ` (${type.code})` : ""}` : alarm.alarmTypeId !== undefined ? `#${alarm.alarmTypeId}` : "—"}</DetailRow>
-          <DetailRow label="Started">{alarm.alarmTime ? formatLocalDateTime(alarm.alarmTime) : "—"}</DetailRow>
-          {alarm.endedAt ? <DetailRow label="Ended">{formatLocalDateTime(alarm.endedAt)}</DetailRow> : null}
+          <DetailRow label="Started">{alarm.alarmTime ? formatAlertTimestamp(alarm.alarmTime) : "—"}</DetailRow>
+          {alarm.endedAt ? <DetailRow label="Ended">{formatAlertTimestamp(alarm.endedAt)}</DetailRow> : null}
           {typeof alarm.durationSeconds === "number" ? <DetailRow label="Duration">{formatSeconds(alarm.durationSeconds)}</DetailRow> : null}
           <DetailRow label="Speed">{typeof alarm.speedKmh === "number" ? `${alarm.speedKmh} km/h` : "—"}</DetailRow>
           <DetailRow label="Coordinates">{pos ? <span className="text-xs tabular">{formatLatLon(pos)}</span> : "Not reported"}</DetailRow>

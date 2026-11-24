@@ -27,6 +27,8 @@ export interface SecurityHeaderEnv {
   NEXT_PUBLIC_API_BASE_URL?: string;
   NEXT_PUBLIC_GOOGLE_MAPS_ENABLED?: string;
   NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?: string;
+  /** Optional dedicated key for the Maps Static API (trip report PDF map). */
+  NEXT_PUBLIC_GOOGLE_MAPS_STATIC_API_KEY?: string;
   /** Comma-separated extra hosts allowed to serve alert evidence (e.g. a storage host the backend starts using). */
   NEXT_PUBLIC_EVIDENCE_MEDIA_HOSTS?: string;
 }
@@ -72,7 +74,7 @@ export function connectOrigins(env: SecurityHeaderEnv): string[] {
 
 /** Same rule as map/google-maps-config.ts: enabled only with the switch on and a key present. */
 export function googleMapsEnabled(env: SecurityHeaderEnv): boolean {
-  return (env.NEXT_PUBLIC_GOOGLE_MAPS_ENABLED ?? "").trim() === "true" && !!env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim();
+  return (env.NEXT_PUBLIC_GOOGLE_MAPS_ENABLED ?? "").trim() === "true" && !!(env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() || env.NEXT_PUBLIC_GOOGLE_MAPS_STATIC_API_KEY?.trim());
 }
 
 /**

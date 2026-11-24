@@ -17,6 +17,11 @@ import { FilterBar, FilterSelect, SegmentedControl } from "../shared/filter-bar"
 import { LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState, DataSourceBadge, DataSourceNotice } from "../shared/api-states";
 import { REPORT_KINDS, REPORT_LABEL, REPORT_PAGE_SIZE, isPaged, mileageTotal, reportQuery, type ReportKind } from "./reports-model";
+import { TripReportsPanel } from "./trip-reports-panel";
+
+/** Report tabs: the three existing reports plus Trip Reports (GET /reports/trips). */
+type ReportTab = ReportKind | "trips";
+const TRIPS_TAB = { value: "trips" as const, label: "Trips" };
 
 type Row = MileageDto | ActivityDto;
 
@@ -46,10 +51,32 @@ const ACTIVITY_COLUMNS: DataTableColumn<ActivityDto>[] = [
 
 /**
  * Reports on live BFF data: GET /reports/mileage, /driving and /parking for a time window and
- * optional device. Mileage isn't paged by the API; the others are server-paged.
+ * optional device. Mileage isn't paged by the API; the others are server-paged. The Trips tab is
+ * TripReportsPanel (GET /reports/trips with per-trip PDF reports).
  */
 export function ReportsPage() {
-  const [kind, setKind] = useState<ReportKind>("mileage");
+  const [tab, setTab] = useState<ReportKind | "trips">("mileage");
+  if (tab === "trips") {
+    return (
+      <div>
+        <PageHeader title="Reports" description="Trip reports · filter trips, view a full report or download it as PDF" />
+        <div className="mb-3">
+          <ReportTabs value={tab} onChange={setTab} />
+        </div>
+        <TripReportsPanel />
+      </div>
+    );
+  }
+  return <ActivityReports kind={tab} onTab={setTab} />;
+}
+
+function ReportTabs({ value, onChange }: { value: ReportTab; onChange: (tab: ReportTab) => void }) {
+  return <SegmentedControl<ReportTab> label="Report" value={value} onChange={onChange} options={[...REPORT_KINDS.map((k) => ({ value: k, label: REPORT_LABEL[k] })), TRIPS_TAB]} />;
+}
+
+/** The mileage / driving / parking reports, unchanged apart from sharing the tab control. */
+function ActivityReports({ kind, onTab }: { kind: ReportKind; onTab: (tab: ReportTab) => void }) {
+  const setKind = onTab;
   const [rangeKey, setRangeKey] = useState<DateRangeKey>("7d");
   const [deviceId, setDeviceId] = useState<number | null>(null);
   const [page, setPage] = useState(1);
@@ -106,7 +133,7 @@ export function ReportsPage() {
       />
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <SegmentedControl label="Report" value={kind} onChange={reset(setKind)} options={REPORT_KINDS.map((k) => ({ value: k, label: REPORT_LABEL[k] }))} />
+        <ReportTabs value={kind} onChange={reset(setKind)} />
         <FilterBar>
           <FilterSelect label="Time range" value={rangeKey} onChange={reset(setRangeKey)} options={DATE_RANGE_OPTIONS} />
           <FilterSelect label="Device" value={deviceId === null ? "all" : String(deviceId)} onChange={reset((v: string) => setDeviceId(v === "all" ? null : Number(v)))} options={deviceOptions} className="max-w-56" />

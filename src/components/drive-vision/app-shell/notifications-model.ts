@@ -1,7 +1,9 @@
 import { SCREEN_ROUTES, reachableHref, type Access } from "@/features/drive-vision/access/access-policy";
 import type { MaintenanceNotification } from "@/features/drive-vision/api/maintenance";
 import type { NotificationDto, NotificationPollDto, NotificationTabDto } from "@/features/drive-vision/api/types";
-import { formatLocalDateTime } from "@/features/drive-vision/utils/format";
+import { alertInstant, alertIso } from "@/features/drive-vision/utils/alert-ist-time";
+import { FLEET_TIME_ZONE, dayKey, formatRelative } from "@/features/drive-vision/utils/format";
+import { severityLabel } from "../alerts/alerts-model";
 import { notificationLink } from "./search-model";
 
 /**
@@ -30,14 +32,103 @@ export function readNotificationPoll(dto: NotificationPollDto | null | undefined
   return { unreadTotal: count(dto?.unreadTotal), ai: readTab(dto?.aiEvents), alarm: readTab(dto?.alarm) };
 }
 
+// ── Card presentation (pure: unit-tested) ─────────────────────────────────────
+// The card is built from the structured `details` (alarm notifications). `title` repeats the vehicle
+// ("AP31Z0044:Not Looking Ahead…") and `body` repeats vehicle, terminal, alarm and time, so neither is shown when
+// details cover them; they stay the fallback for types without details ("Alert assigned", dispatch, leave…).
+
+const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+const TYPE_LABEL: Record<string, string> = { AI_EVENT: "AI Event", ALARM: "Alarm" };
+const KIND_LABEL: Record<string, string> = { AI: "AI Event", ROUTINE: "Routine Alarm" };
+
+/** First line: `details.alarmName`, else the title without a leading "<vehicle>:" prefix, else the type. */
+export function notificationTitle(n: NotificationDto): string {
+  const alarm = text(n.details?.alarmName);
+  if (alarm) return alarm;
+  const title = text(n.title);
+  const device = text(n.details?.deviceName);
+  if (title && device && title.toLowerCase().startsWith(`${device.toLowerCase()}:`)) return text(title.slice(device.length + 1)) ?? title;
+  return title ?? (n.type ? (TYPE_LABEL[n.type] ?? n.type) : "Notification");
+}
+
+/** "AI Event" / "Routine Alarm" from `details.kind`, else from the notification type; null when neither is known. */
+export function notificationKindLabel(n: NotificationDto): string | null {
+  const kind = text(n.details?.kind)?.toUpperCase();
+  if (kind) return KIND_LABEL[kind] ?? kind.charAt(0) + kind.slice(1).toLowerCase();
+  return n.details && n.type ? (TYPE_LABEL[n.type] ?? null) : null;
+}
+
 /**
- * The row's time. `vendorAlarmTime` is the vendor's clock as text, with no time zone, so it is shown as sent;
- * anything else is UTC and shown in the user's zone. "Alert assigned" and other types have no `details`.
+ * Second line: "AP31Z0044 · AI Event" from details (never the terminal number). Without details, the body as a
+ * fallback, unless it only repeats the first line.
  */
-export function notificationTime(n: NotificationDto): { text: string; iso?: string } | null {
-  const vendor = n.details?.vendorAlarmTime;
-  if (vendor) return { text: vendor, iso: n.details?.alarmTime ?? undefined };
-  return n.createdAt ? { text: formatLocalDateTime(n.createdAt), iso: n.createdAt } : null;
+export function notificationSubtitle(n: NotificationDto): string | null {
+  const parts = [text(n.details?.deviceName), notificationKindLabel(n)].filter((p): p is string => !!p);
+  if (parts.length) return parts.join(" · ");
+  const body = text(n.body);
+  return body && body !== notificationTitle(n) && body !== text(n.title) ? body : null;
+}
+
+const VENDOR = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const istParts = new Intl.DateTimeFormat("en-GB", { timeZone: FLEET_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const clock = (h: number, m: number) => `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+
+/** "3:51 PM" on the same IST day as `now`, else "16 Nov, 3:51 PM" (year added when it differs). */
+function wallClockLabel(y: number, mo: number, d: number, h: number, mi: number, now: Date): string | null {
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59) return null;
+  const key = `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const today = dayKey(now);
+  if (key === today) return clock(h, mi);
+  return `${d} ${MONTHS[mo - 1]}${String(y) === today.slice(0, 4) ? "" : ` ${y}`}, ${clock(h, mi)}`;
+}
+
+/**
+ * When the event happened, shown once. `details.vendorAlarmTime` is the vendor's Indian clock as text with no zone
+ * ("2026-11-17 15:51:20"), so its digits are shown as sent: no ±5:30. `details.alarmTime` is not used for display
+ * (its "Z" is not a reliable UTC marker). Without a vendor time, `createdAt` (explicit offset) is shown in IST.
+ */
+export function notificationTime(n: NotificationDto, now: Date = new Date()): { text: string; iso?: string } | null {
+  const vendor = text(n.details?.vendorAlarmTime);
+  const m = vendor ? VENDOR.exec(vendor) : null;
+  if (m) {
+    const label = wallClockLabel(+m[1], +m[2], +m[3], +m[4], +m[5], now);
+    if (label) return { text: label, iso: alertIso(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] ?? "00"}+05:30`) };
+  }
+  const created = alertInstant(n.createdAt);
+  if (created === null) return null;
+  const p = Object.fromEntries(istParts.formatToParts(new Date(created)).map((x) => [x.type, x.value]));
+  const label = wallClockLabel(+p.year, +p.month, +p.day, +p.hour % 24, +p.minute, now);
+  return label ? { text: label, iso: new Date(created).toISOString() } : null;
+}
+
+/** "2 min ago" from `createdAt` (its own offset honoured), or null when it is missing or invalid. */
+export function notificationAge(n: NotificationDto, now: Date = new Date()): string | null {
+  const created = alertInstant(n.createdAt);
+  return created === null ? null : formatRelative(new Date(created), now);
+}
+
+/** A subtle severity badge for Severe (1) and Moderate (2) only; lower levels add no label, to keep cards quiet. */
+export function notificationSeverity(n: NotificationDto): { label: string; tone: "serious" | "warning" } | null {
+  if (n.severity === 1) return { label: severityLabel(1), tone: "serious" };
+  if (n.severity === 2) return { label: severityLabel(2), tone: "warning" };
+  return null;
+}
+
+/** All tab: one list, each notification id once (first seen wins), newest `createdAt` first; undated rows last. */
+export function mergeNotifications(...lists: (NotificationDto[] | null | undefined)[]): NotificationDto[] {
+  const seen = new Set<number>();
+  const out: { n: NotificationDto; t: number; i: number }[] = [];
+  for (const list of lists)
+    for (const n of list ?? []) {
+      if (!n || typeof n !== "object") continue;
+      if (typeof n.id === "number") {
+        if (seen.has(n.id)) continue;
+        seen.add(n.id);
+      }
+      out.push({ n, t: alertInstant(n.createdAt) ?? Number.NEGATIVE_INFINITY, i: out.length });
+    }
+  return out.sort((a, b) => b.t - a.t || a.i - b.i).map((x) => x.n);
 }
 
 /** Where a notification opens, or null when the user can't open it: the alert it names, else its reference. */

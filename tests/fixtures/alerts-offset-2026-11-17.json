@@ -1,0 +1,24 @@
+{
+  "_source": "Alerts & Events timestamps as described in the written brief of 2026-11-18 (GET /safe-fare/api/v1/alerts?kind=... and GET /alerts/2488). Only the fields the brief shows; ids other than 2488 are placeholders. Timestamps carry an explicit +05:30 offset.",
+  "list": {
+    "data": [
+      { "id": 2488, "alarmTime": "2026-11-17T18:30:32+05:30", "endedAt": null, "handledAt": null },
+      { "id": 2487, "alarmTime": "2026-11-17T18:30:22+05:30", "endedAt": null, "handledAt": null },
+      { "id": 2486, "alarmTime": "2026-11-17T18:28:10+05:30", "endedAt": null, "handledAt": null },
+      { "id": 2485, "alarmTime": "2026-11-17T18:27:39+05:30", "endedAt": null, "handledAt": null }
+    ]
+  },
+  "detail": {
+    "data": {
+      "alert": { "id": 2488, "alarmTime": "2026-11-17T18:30:32+05:30", "endedAt": null, "handledAt": null },
+      "actions": [],
+      "evidence": []
+    }
+  },
+  "expected": {
+    "2026-11-17T18:30:32+05:30": "17 Nov 2026, 6:30 PM",
+    "2026-11-17T18:30:22+05:30": "17 Nov 2026, 6:30 PM",
+    "2026-11-17T18:28:10+05:30": "17 Nov 2026, 6:28 PM",
+    "2026-11-17T18:27:39+05:30": "17 Nov 2026, 6:27 PM"
+  }
+}

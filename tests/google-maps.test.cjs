@@ -443,9 +443,15 @@ test("GM source: no Google Maps key in source or tests; no extra Google services
   assert.doesNotMatch(map, /new [\w.]*(DirectionsService|Geocoder|PlacesService|StreetViewPanorama|AdvancedMarkerElement)|mapId\s*:/);
   assert.ok(read("components/drive-vision/map/geo-map.tsx").startsWith('"use client";'), "client component");
   assert.match(read("components/drive-vision/map/google-maps-loader.ts"), /typeof window === "undefined"/, "refuses to run on the server");
-  // Every screen reaches Google Maps only through GeoMap.
+  // Every screen reaches the interactive map only through GeoMap. The one other Google Maps module is the trip report's
+  // Static Maps image (reports/trip-route-map.ts, tests/trip-report-map.test.cjs): it may name the Static Maps endpoint,
+  // but never the JS loader or importLibrary.
+  const STATIC_MAPS_MODULE = path.join("reports", "trip-route-map.ts");
   for (const f of walk(path.join(SRC, "components")).filter((x) => !x.includes(`${path.sep}map${path.sep}`))) {
-    assert.doesNotMatch(fs.readFileSync(f, "utf8"), /google-maps-loader|importLibrary|maps\.googleapis/, path.relative(ROOT, f));
+    const src = fs.readFileSync(f, "utf8");
+    assert.doesNotMatch(src, /google-maps-loader|importLibrary/, path.relative(ROOT, f));
+    if (f.endsWith(STATIC_MAPS_MODULE)) assert.deepEqual([...new Set(src.match(/https:\/\/maps\.googleapis\.com[^"`]*/g))], ["https://maps.googleapis.com/maps/api/staticmap"]);
+    else assert.doesNotMatch(src, /maps\.googleapis/, path.relative(ROOT, f));
   }
   assert.doesNotMatch(fs.readFileSync(path.join(SRC, "app", "layout.tsx"), "utf8"), /maps\.googleapis|google-maps/, "no global map script");
 });

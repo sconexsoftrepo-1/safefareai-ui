@@ -124,6 +124,9 @@ const OFF_SPEC_CALLS = {
   "PUT /roles/{}/menu-permissions": "Save a role's menu permission grid",
   // Polling — contract from the backend team 2026-11-04 (docs/contracts/polling-apis.txt); tests/notifications-alerts-polling.test.cjs.
   "GET /notifications/poll": "Unread counts and items per tab",
+  // Trip reports — latest Swagger saved as docs/openapi/api-docs-2026-11-17.json (operationIds `trips`, `trip`); tests/trip-reports.test.cjs.
+  "GET /reports/trips": "Trip report list (filters, totals, paging)",
+  "GET /reports/trips/{}": "Full report for one trip (PDF source)",
 };
 
 /** Query parameters outside V10, each from a backend-supplied contract. */

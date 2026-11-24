@@ -47,3 +47,29 @@ export function googleMapsConfig(): GoogleMapsConfig {
     NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY,
   });
 }
+
+// ── Maps Static API (trip report PDF route image) ────────────────────────────
+
+export interface GoogleStaticMapsEnv extends GoogleMapsEnv {
+  NEXT_PUBLIC_GOOGLE_MAPS_STATIC_API_KEY?: string;
+}
+
+/**
+ * The Static Maps key for the trip-report PDF: a dedicated NEXT_PUBLIC_GOOGLE_MAPS_STATIC_API_KEY (restricted to the
+ * Maps Static API and the SafeFare referrer), else the Maps JavaScript key if that key also allows the Static API.
+ * Same switch as the interactive map: nothing is requested unless NEXT_PUBLIC_GOOGLE_MAPS_ENABLED is "true".
+ * Never a signing secret.
+ */
+export function resolveGoogleStaticMapsConfig(env: GoogleStaticMapsEnv): GoogleMapsConfig {
+  if ((env.NEXT_PUBLIC_GOOGLE_MAPS_ENABLED ?? "").trim() !== "true") return { enabled: false, reason: "disabled" };
+  const apiKey = (env.NEXT_PUBLIC_GOOGLE_MAPS_STATIC_API_KEY ?? "").trim() || (env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? "").trim();
+  return apiKey ? { enabled: true, apiKey } : { enabled: false, reason: "missing-key" };
+}
+
+export function googleStaticMapsConfig(): GoogleMapsConfig {
+  return resolveGoogleStaticMapsConfig({
+    NEXT_PUBLIC_GOOGLE_MAPS_ENABLED: process.env.NEXT_PUBLIC_GOOGLE_MAPS_ENABLED,
+    NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY,
+    NEXT_PUBLIC_GOOGLE_MAPS_STATIC_API_KEY: process.env.NEXT_PUBLIC_GOOGLE_MAPS_STATIC_API_KEY,
+  });
+}
