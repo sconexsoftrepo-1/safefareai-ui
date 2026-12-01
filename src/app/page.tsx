@@ -1,6 +1,16 @@
-import { RootRedirect } from "@/components/drive-vision/auth/root-redirect";
+import type { Metadata, Viewport } from "next";
+import { LandingPage } from "@/components/landing/landing-page";
 
-/** Entry point: opens /drive-vision on the client (static-export compatible), which then lands each user on their own default screen. */
+export const metadata: Metadata = {
+  title: { absolute: "SafeFare AI | Intelligent Fleet Management" },
+  description: "A unified platform to track, monitor and manage buses, cabs and mini buses with complete safety and visibility.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#071f3b",
+};
+
+/** The public website. Static and session-free: sign-in is at /login, the app and its guards are under /drive-vision. */
 export default function Home() {
-  return <RootRedirect />;
+  return <LandingPage />;
 }

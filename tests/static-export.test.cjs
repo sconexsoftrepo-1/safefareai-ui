@@ -50,10 +50,8 @@ test("no server redirect() remains under src/app; the redirect-only pages render
   })(path.join(ROOT, "src", "app"));
   same(offenders, []);
   assert.match(read("src/app/drive-vision/devices/page.tsx"), /return null;/);
-  assert.match(read("src/app/page.tsx"), /<RootRedirect \/>/);
-  const root = read("src/components/drive-vision/auth/root-redirect.tsx");
-  assert.match(root, /^"use client";/);
-  assert.match(root, /router\.replace\("\/drive-vision"\)/);
+  // `/` is the public website: no redirect and no session there.
+  assert.match(read("src/app/page.tsx"), /<LandingPage \/>/);
 });
 
 test("next.config: static export with trailing slashes and unoptimised images; no server-only routing config", () => {

@@ -71,6 +71,15 @@
   --shadow-brand-soft: var(--dv-shadow-brand-soft);
   --ease-dv: cubic-bezier(0.22, 1, 0.36, 1);
 
+  /* Public website */
+  --color-site-navy: var(--dv-site-navy);
+  --color-site-navy-2: var(--dv-site-navy-2);
+  --color-site-orange: var(--dv-site-orange);
+  --color-site-bg: var(--dv-site-bg);
+  --color-site-text: var(--dv-site-text);
+  --color-site-teal: var(--dv-site-teal);
+  --color-site-sky: var(--dv-site-sky);
+
   /* shadcn/ui tokens */
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -111,6 +120,13 @@
   button:not(:disabled),
   [role="button"]:not(:disabled) {
     cursor: pointer;
+  }
+}
+
+/* The public website scrolls smoothly to its sections; the app keeps instant scrolling. */
+@layer base {
+  html:has(.site-root) {
+    scroll-behavior: smooth;
   }
 }
 

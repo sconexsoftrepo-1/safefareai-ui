@@ -167,11 +167,8 @@ test("/drive-vision goes to each user's own default", () => {
 });
 
 test("the root pages no longer send everyone to Fleet Overview", () => {
-  // `/` opens /drive-vision on the client (static export); RouteGuard picks the landing there.
-  assert.match(read("app/page.tsx"), /<RootRedirect \/>/);
-  const rootRedirect = read("components/drive-vision/auth/root-redirect.tsx");
-  assert.match(rootRedirect, /router\.replace\("\/drive-vision"\)/);
-  assert.doesNotMatch(rootRedirect, /overview/);
+  // `/` is the public website; signing in (or opening /drive-vision) is what picks a user's landing.
+  assert.doesNotMatch(read("app/page.tsx"), /redirect|router|overview/i);
   const index = read("app/drive-vision/page.tsx");
   assert.doesNotMatch(index, /redirect\(|overview/);
 });

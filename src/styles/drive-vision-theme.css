@@ -100,6 +100,15 @@
   --dv-dur-base: 200ms;
   --dv-dur-panel: 260ms;
 
+  /* Public website (/) only: navy and SafeFare orange from the approved landing-page reference. */
+  --dv-site-navy: #071f3b;
+  --dv-site-navy-2: #102f52;
+  --dv-site-orange: #f15a24;
+  --dv-site-bg: #f5f7fa;
+  --dv-site-text: #63748b;
+  --dv-site-teal: #19b5a5;
+  --dv-site-sky: #eaf2fa;
+
   /* shadcn/ui semantic tokens mapped onto the SafeFare AI palette */
   --radius: 0.75rem;
   --background: var(--dv-canvas);
