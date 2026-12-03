@@ -11,6 +11,7 @@ import type {
   DriverContactRequest,
   DriverDto,
   DriverScoreDto,
+  JourneyDto,
   LeaveCreateRequest,
   LeaveDto,
   PagedWindowQuery,
@@ -19,6 +20,8 @@ import type {
   ShiftEndRequest,
   ShiftHistoryDto,
   ShiftStartRequest,
+  StopDecisionRequest,
+  StopRow,
   SwapCreateRequest,
   SwapRequestDto,
   TimeWindowQuery,
@@ -48,7 +51,7 @@ export const driverAppService = {
     return (await api.get<AssignmentOverviewDto>("/driver/assignment", { signal })).data ?? {};
   },
 
-  /** GET /api/v1/driver/dispatches → ApiResponseListRow. */
+  /** GET /api/v1/driver/dispatches {from, to, status[], shiftId, pageNumber, pageSize} → ApiResponseListRow. */
   async dispatches(query: Omit<DispatchListQuery, "driverId" | "deviceId">, signal?: AbortSignal): Promise<ListResult<DispatchDto>> {
     return toList(await api.get<DispatchDto[]>("/driver/dispatches", { query: { ...query }, signal }));
   },
@@ -58,9 +61,31 @@ export const driverAppService = {
     return (await api.get<DispatchDto>(`/driver/dispatches/${id}`, { signal })).data ?? {};
   },
 
-  /** POST /api/v1/driver/dispatches/{id}/accept | start | complete → ApiResponseRow. */
+  /**
+   * POST /api/v1/driver/dispatches/{id}/accept | start | complete → ApiResponseRow. `start` needs an open shift and no
+   * other dispatch IN_PROGRESS (409 otherwise); `complete` is the only way a dispatch is completed (never GPS) and
+   * leaves the shift open.
+   */
   async dispatchAction(id: number, action: DriverDispatchAction): Promise<DispatchDto> {
     return (await api.post<DispatchDto>(`/driver/dispatches/${id}/${action}`)).data ?? {};
+  },
+
+  /**
+   * POST /api/v1/driver/dispatches/{id}/arrival/not-yet → ApiResponseRow. Answers a GPS-detected arrival
+   * (arrivalStatus DETECTED → NOT_YET); the dispatch stays IN_PROGRESS. 409 when no arrival is waiting.
+   */
+  async arrivalNotYet(id: number): Promise<DispatchDto> {
+    return (await api.post<DispatchDto>(`/driver/dispatches/${id}/arrival/not-yet`)).data ?? {};
+  },
+
+  /** GET /api/v1/driver/dispatches/{id}/journey → ApiResponseJourneyDto (own dispatches only). */
+  async journey(id: number, signal?: AbortSignal): Promise<JourneyDto> {
+    return (await api.get<JourneyDto>(`/driver/dispatches/${id}/journey`, { signal })).data ?? {};
+  },
+
+  /** PUT /api/v1/driver/dispatches/{id}/stops/{stopId} → ApiResponseStopRow (driver.app.work.execute). */
+  async classifyStop(id: number, stopId: number, body: StopDecisionRequest): Promise<StopRow> {
+    return (await api.put<StopRow>(`/driver/dispatches/${id}/stops/${stopId}`, body)).data ?? {};
   },
 
   /** POST /api/v1/driver/dispatches/{id}/decline → ApiResponseRow. */

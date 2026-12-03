@@ -109,10 +109,10 @@ function titleBlock(c: Ctx, d: ReportDocument) {
 
   // Identity strip: each value appears only here.
   const cells: [string, string][] = [
-    ["Trip ID", d.header.tripId],
+    [d.header.labels?.id ?? "Trip ID", d.header.tripId],
     ["Vehicle", d.header.vehicle],
     ["Driver", d.header.driver],
-    ["Trip period", d.header.period],
+    [d.header.labels?.period ?? "Trip period", d.header.period],
   ];
   const widths = [24, 42, 46, CONTENT_W - 24 - 42 - 46];
   let x = MARGIN;
@@ -432,7 +432,7 @@ function runningHeaderAndFooter(doc: JsPdfDoc, d: ReportDocument) {
       doc.text(pdfText(d.header.title), MARGIN, 9);
       doc.setFont("helvetica", "normal");
       doc.setTextColor(0xc9, 0xd3, 0xe3);
-      doc.text(pdfText(`Trip ${d.header.tripId} · ${d.header.vehicle}`), PAGE_W - MARGIN, 9, { align: "right" });
+      doc.text(pdfText(`${d.header.labels?.subject ?? "Trip"} ${d.header.tripId} · ${d.header.vehicle}`), PAGE_W - MARGIN, 9, { align: "right" });
     }
     doc.setDrawColor(...LINE);
     doc.setLineWidth(0.2);
@@ -448,7 +448,7 @@ function runningHeaderAndFooter(doc: JsPdfDoc, d: ReportDocument) {
 /** Renders a report document into a new jsPDF document. */
 export function renderTripReportPdf(d: ReportDocument, libs: PdfLibs, mapImage: MapImage | null = null, mapType: StaticMapType = "roadmap"): JsPdfDoc {
   const doc = new libs.jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
-  doc.setProperties({ title: pdfText(`${d.header.title} ${d.header.tripId}`), subject: "Trip report", creator: "SafeFare AI" });
+  doc.setProperties({ title: pdfText(`${d.header.title} ${d.header.tripId}`), subject: `${d.header.labels?.subject ?? "Trip"} report`, creator: "SafeFare AI" });
   const c: Ctx = { doc, autoTable: libs.autoTable, y: TOP, mapImage, mapType };
   titleBlock(c, d);
   for (const s of d.sections) {
@@ -513,12 +513,16 @@ export interface DownloadOptions {
  */
 export async function downloadTripReportPdf(report: TripReportDto, tripId: number, opts: DownloadOptions = {}): Promise<{ name: string; map: "embedded" | "not-included" | "no-route"; mapMessage: string | null }> {
   if (typeof window === "undefined") throw new Error("PDFs can only be generated in the browser.");
-  const d = buildReportDocument(report, opts.ctx);
+  return downloadReportDocumentPdf(buildReportDocument(report, opts.ctx), tripReportFileName(report, tripId), opts);
+}
+
+/** Renders any report document (single-trip or master trip) to a PDF and triggers the download under `name`. */
+export async function downloadReportDocumentPdf(d: ReportDocument, name: string, opts: DownloadOptions = {}): Promise<{ name: string; map: "embedded" | "not-included" | "no-route"; mapMessage: string | null }> {
+  if (typeof window === "undefined") throw new Error("PDFs can only be generated in the browser.");
   const [libs, mapImage] = await Promise.all([opts.libs ?? loadPdfLibs(), routeMapImage(d, opts)]);
   const doc = renderTripReportPdf(d, libs, mapImage, opts.mapType ?? "roadmap");
   const bytes = doc.output("arraybuffer");
   assertCompletePdf(bytes);
-  const name = tripReportFileName(report, tripId);
   const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
   try {
     const a = document.createElement("a");

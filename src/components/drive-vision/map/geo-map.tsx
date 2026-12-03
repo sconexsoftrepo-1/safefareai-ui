@@ -45,6 +45,11 @@ export interface GeoMapProps {
   focusPadRight?: number;
   /** Caption describing the plotted data, e.g. "Positions from API coordinates". */
   dataNote: string;
+  /**
+   * Receives the Google Map once it exists (and null when it goes away), for overlays drawn outside GeoMap's own
+   * props — e.g. the dispatch editor's Routes-library polylines. Optional; other screens don't use it.
+   */
+  onMapReady?: (map: GoogleMap | null) => void;
 }
 
 const LOAD_TIMEOUT_MS = 15_000;
@@ -116,6 +121,7 @@ function GoogleCanvas({
   controlsPosition = "right",
   focusPadRight = 0,
   dataNote,
+  onMapReady,
   apiKey,
 }: GeoMapProps & { apiKey: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -215,6 +221,16 @@ function GoogleCanvas({
       canvas?.replaceChildren();
     };
   }, [apiKey, attempt, hosts]);
+
+  const onMapReadyRef = useRef(onMapReady);
+  useEffect(() => {
+    onMapReadyRef.current = onMapReady;
+  });
+  useEffect(() => {
+    if (!rt) return;
+    onMapReadyRef.current?.(rt.map);
+    return () => onMapReadyRef.current?.(null);
+  }, [rt]);
 
   // Switching view never recreates the map: overlays, centre and zoom are kept by Google.
   useEffect(() => {

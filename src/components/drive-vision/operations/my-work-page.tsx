@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarCheck2, CalendarOff, CheckCircle2, ClipboardCheck, Clock, Gauge, IdCard, ListChecks, Loader2, Pencil, Phone, Play, Plus, Route as RouteIcon, ShieldCheck, Square, TriangleAlert, Truck, UserRound, XCircle } from "lucide-react";
+import { CalendarCheck2, CalendarOff, CheckCircle2, ClipboardCheck, Clock, Gauge, IdCard, ListChecks, Loader2, MapPinned, Pencil, Phone, Play, Plus, Route as RouteIcon, ShieldCheck, Square, TriangleAlert, Truck, UserRound, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -22,24 +22,29 @@ import { toast } from "../shared/toast-provider";
 import { PHONE_PATTERN, type Errors } from "../settings/settings-model";
 import { EMPTY_LEAVE_FORM, leaveRequestBody, validateLeaveForm, windowAround, type LeaveField, type LeaveForm } from "./operations-model";
 import { LeaveFields } from "./workforce-page";
+import { ONE_IN_PROGRESS, START_NEEDS_SHIFT } from "./journey-model";
 import { SECTION_READ, TRIP_ACTIONS, TRIP_OPERATIONS, countByStatus, driverControl, groupByCategory, humanize, leaveCancelBlock, tripActionAvailability, withheldTripReason, type DriverControl, type TripAction } from "./my-work-model";
 import { canDriver, canPerform, type DriverOperation } from "@/features/drive-vision/access/access-policy";
 import { useAccess } from "@/features/drive-vision/access/use-access";
 import { PasswordPanel } from "../settings/settings-page";
+import { JourneyPanel } from "./journey-detail";
+import { ArrivalDialog, acknowledgeNotifications, useActiveDispatchWatch } from "./driver-trip-workflow";
+import { arrivalPromptKey, driverStepState, endShiftBlock, humanizeCode, inProgressDispatchId, shiftIsOpen, showsArrivalPrompt } from "./journey-model";
 import { CountBars, DriverIdentity, EventRow, FieldGrid, LeaveRow, SectionTitle, ServerStatus, ShiftRow, StatTile, TOUCH, TripSummary, elapsedSince, when } from "./my-work-ui";
 
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+$/;
 
 type Pending =
-  | { kind: "dispatch"; dispatch: DispatchDto; action: DriverDispatchAction | "decline" | "swap" }
+  | { kind: "dispatch"; dispatch: DispatchDto; action: DriverDispatchAction | "decline" | "swap" | "not-yet" }
   | { kind: "shift-start" }
   | { kind: "shift-end" }
   | { kind: "leave-cancel"; leave: LeaveDto };
 
-const DISPATCH_COPY: Record<DriverDispatchAction | "decline" | "swap", { label: string; description: string; tone: "danger" | "default"; reason?: boolean }> = {
+const DISPATCH_COPY: Record<DriverDispatchAction | "decline" | "swap" | "not-yet", { label: string; description: string; tone: "danger" | "default"; reason?: boolean }> = {
   accept: { label: "Accept", description: "Tells dispatch you will take this trip.", tone: "default" },
-  start: { label: "Start trip", description: "Marks the trip as started now.", tone: "default" },
-  complete: { label: "Complete trip", description: "Marks the trip as completed now.", tone: "default" },
+  start: { label: "Start trip", description: "Marks the trip as started now. Needs an open shift; only one trip can be in progress at a time.", tone: "default" },
+  complete: { label: "Complete trip", description: "Marks the trip as completed now. Your shift stays open. Works with or without GPS.", tone: "default" },
+  "not-yet": { label: "Not yet", description: "Tells dispatch you haven't finished at the destination. The trip stays in progress.", tone: "default" },
   decline: { label: "Decline", description: "Tells dispatch you can't take this trip.", tone: "danger", reason: true },
   swap: { label: "Request swap", description: "Asks dispatch to give this trip to another driver.", tone: "default", reason: true },
 };
@@ -76,7 +81,7 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
   const meQ = useApiQuery(canRead ? `me:driver:${version}` : null, () => driverAppService.me());
   // The assignment gives the vehicle used by shift start and checklist submission.
   const assignQ = useApiQuery(on("work", "shifts", "checklist") ? `me:assignment:${version}` : null, () => driverAppService.assignment());
-  const shiftQ = useApiQuery(on("shifts") ? `me:shift:${version}` : null, () => driverAppService.currentShift());
+  const shiftQ = useApiQuery(on("work", "shifts") ? `me:shift:${version}` : null, () => driverAppService.currentShift());
   const dispatchesQ = useApiQuery(on("work") ? `me:dispatches:${version}` : null, () => driverAppService.dispatches({ ...upcoming, pageNumber: 1, pageSize: 20 }));
   const hoursQ = useApiQuery(on("shifts") ? `me:hours:${version}` : null, () => driverAppService.workingHours(week));
   const leaveQ = useApiQuery(on("leave") ? `me:leave:${version}` : null, () => driverAppService.leave({ pageNumber: 1, pageSize: 20 }));
@@ -91,6 +96,8 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
   const [contactOpen, setContactOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [checklistOpen, setChecklistOpen] = useState(false);
+  const [journeyId, setJourneyId] = useState<number | null>(null);
+  const [dismissedArrival, setDismissedArrival] = useState<string | null>(null);
 
   const canChangePassword = canPerform(access, "account.password");
   const me = meQ.data;
@@ -99,7 +106,15 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
   const control = (operation: DriverOperation, state: string | null = null): DriverControl =>
     driverControl({ allowed: canDriver(access, operation), missingData: meQ.error && !me ? "Your driver profile couldn't be loaded" : null, state, loading: me ? null : meQ.error ? null : "Loading your driver profile", processing });
   const overview = assignQ.data;
-  const shift = shiftQ.data;
+  // GET /driver/shifts/current is the source of truth; the assignment's currentShift fills in until it loads.
+  const shift = shiftQ.data !== undefined ? shiftQ.data : overview?.currentShift && shiftIsOpen(overview.currentShift) ? overview.currentShift : shiftQ.data;
+  const shiftOpen = shiftIsOpen(shift ?? null);
+  const inProgressId = inProgressDispatchId(overview, shift ?? null);
+  const watch = useActiveDispatchWatch(on("work") ? inProgressId : null, version);
+  const activeDispatch = watch.dispatch ?? (overview?.activeTrip && overview.activeTrip.id === inProgressId ? overview.activeTrip : undefined);
+  const arrivalWaiting = showsArrivalPrompt(activeDispatch);
+  const arrivalOpen = arrivalWaiting && !!activeDispatch && dismissedArrival !== arrivalPromptKey(activeDispatch) && pending === null;
+  const endBlock = endShiftBlock(shift ?? null, inProgressId);
   const vehicleId = overview?.currentVehicle?.deviceId;
   const odometerInvalid = odometer.trim() !== "" && !(Number.isFinite(Number(odometer)) && Number(odometer) >= 0);
 
@@ -111,8 +126,15 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
         const id = pending.dispatch.id!;
         const r = reason.trim() ? { reason: reason.trim() } : {};
         const res =
-          pending.action === "decline" ? await driverAppService.decline(id, r) : pending.action === "swap" ? await driverAppService.requestSwap(id, r) : await driverAppService.dispatchAction(id, pending.action);
-        toast.success(`${DISPATCH_COPY[pending.action].label} sent`, { description: res.status ? `Server status: ${res.status}` : undefined });
+          pending.action === "decline"
+            ? await driverAppService.decline(id, r)
+            : pending.action === "swap"
+              ? await driverAppService.requestSwap(id, r)
+              : pending.action === "not-yet"
+                ? await driverAppService.arrivalNotYet(id)
+                : await driverAppService.dispatchAction(id, pending.action);
+        toast.success(`${DISPATCH_COPY[pending.action].label} sent`, { description: res.status ? `Server status: ${humanizeCode(res.status)}` : undefined });
+        if (pending.action === "complete" || pending.action === "not-yet") void acknowledgeNotifications(watch.notifications.filter((n) => String(n.refId) === String(id)));
       } else if (pending.kind === "shift-start") {
         await driverAppService.startShift({ ...(vehicleId !== undefined ? { deviceId: vehicleId } : {}), ...odo });
         toast.success("Shift started");
@@ -128,6 +150,28 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
       refresh();
     } catch (err) {
       toast.error("The server rejected the request", { description: describeApiError(err) });
+      // 409: the trip or shift changed on the server (e.g. no open shift, another trip in progress): re-read it.
+      if (isApiError(err) && err.status === 409) refresh();
+      throw err;
+    }
+  }
+
+  /** Arrival dialog answers: the same dispatch APIs as the buttons, no extra confirmation. */
+  async function answerArrival(answer: "complete" | "not-yet") {
+    const d = activeDispatch;
+    if (!d || d.id === undefined) return;
+    try {
+      const res = answer === "complete" ? await driverAppService.dispatchAction(d.id, "complete") : await driverAppService.arrivalNotYet(d.id);
+      toast.success(answer === "complete" ? "Trip completed" : "Noted: not yet", { description: answer === "complete" ? "Your shift stays open." : res.arrivalStatus ? `Arrival: ${humanizeCode(res.arrivalStatus).toLowerCase()}` : undefined });
+      void acknowledgeNotifications(watch.notifications);
+      setDismissedArrival(arrivalPromptKey(d));
+      refresh();
+    } catch (err) {
+      toast.error("The server rejected the answer", { description: describeApiError(err) });
+      if (isApiError(err) && err.status === 409) {
+        setDismissedArrival(arrivalPromptKey(d));
+        refresh();
+      }
       throw err;
     }
   }
@@ -136,20 +180,31 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
     pending?.kind === "dispatch"
       ? { title: `${DISPATCH_COPY[pending.action].label}: ${pending.dispatch.title ?? `trip ${pending.dispatch.id}`}?`, ...DISPATCH_COPY[pending.action] }
       : pending?.kind === "shift-start"
-        ? { title: "Start your shift?", label: "Start shift", description: vehicleId !== undefined ? `On ${overview?.currentVehicle?.deviceName ?? "your assigned vehicle"}.` : "No vehicle is assigned to you; the server decides whether a shift can start without one.", tone: "default" as const }
+        ? {
+            title: "Start your shift?",
+            label: "Start shift",
+            description: `${vehicleId !== undefined ? `On ${overview?.currentVehicle?.deviceName ?? "your assigned vehicle"}.` : "No vehicle is assigned to you; the server decides whether a shift can start without one."} You can start even if the vehicle is already moving.`,
+            tone: "default" as const,
+          }
         : pending?.kind === "shift-end"
-          ? { title: "End your shift?", label: "End shift", description: "Records the end of your current shift now.", tone: "danger" as const }
+          ? { title: "End your shift?", label: "End shift", description: "Records the end of your current shift now. Completed trips stay completed.", tone: "danger" as const }
           : pending?.kind === "leave-cancel"
             ? { title: "Cancel this leave request?", label: "Cancel request", description: `${pending.leave.leaveType ?? "Leave"} · ${pending.leave.startDate ?? "?"} – ${pending.leave.endDate ?? "?"}`, tone: "danger" as const }
             : null;
 
   // Only actions the trip's recorded state doesn't rule out are offered (tripActionAvailability); the server decides the rest.
   const tripActions = (d: DispatchDto, primaryOnly = false) => {
-    const availability = tripActionAvailability(d);
+    // Documented statuses (GET /reference/statuses) decide the offered steps; a trip without a status keeps the older record-based rules.
+    const steps = d.status ? driverStepState(d, { shiftOpen, inProgressId }) : null;
+    const availability: Record<TripAction, string | null> = steps ? { accept: steps.accept, decline: steps.decline, start: steps.start, complete: steps.complete, swap: steps.swap } : tripActionAvailability(d);
     const shown: readonly TripAction[] = primaryOnly ? TRIP_ACTIONS.filter((a) => a !== "decline" && a !== "swap") : TRIP_ACTIONS;
-    const offered = shown.filter((a) => availability[a] === null);
-    const notes = [withheldTripReason(availability, shown), ...offered.map((a) => control(TRIP_OPERATIONS[a]).reason)].filter((r): r is string => r !== null);
+    // Start is shown (disabled, with the reason) when only the shift / one-trip rule blocks it, so the driver knows what to do.
+    const explain = (a: TripAction) => a === "start" && steps !== null && (steps.start === START_NEEDS_SHIFT || steps.start === ONE_IN_PROGRESS);
+    const offered = shown.filter((a) => availability[a] === null || explain(a));
+    const notes = [withheldTripReason(availability, shown.filter((a) => !explain(a))), ...offered.map((a) => (explain(a) ? availability[a] : control(TRIP_OPERATIONS[a]).reason))].filter((r): r is string => r !== null);
     const withheld = notes.length ? [...new Set(notes)].join(" ") : null;
+    const notYet = steps?.["not-yet"] === null;
+    const started = typeof d.id === "number" && (d.status === "IN_PROGRESS" || d.status === "COMPLETED" || !!d.startedAt);
     return (
       <div className="flex flex-col gap-1.5">
         {offered.length ? (
@@ -161,11 +216,27 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
                 variant={primaryOnly && a !== "decline" && a !== "swap" ? "default" : "outline"}
                 className={TOUCH}
                 onClick={() => d.id !== undefined && setPending({ kind: "dispatch", dispatch: d, action: a })}
-                disabled={control(TRIP_OPERATIONS[a]).disabled}
+                disabled={control(TRIP_OPERATIONS[a]).disabled || explain(a)}
               >
                 {DISPATCH_COPY[a].label}
               </Button>
             ))}
+            {notYet ? (
+              <Button size="sm" variant="outline" className={TOUCH} onClick={() => setPending({ kind: "dispatch", dispatch: d, action: "not-yet" })} disabled={control("work.execute").disabled}>
+                Not yet
+              </Button>
+            ) : null}
+            {started ? (
+              <Button size="sm" variant="ghost" className={TOUCH} onClick={() => setJourneyId(d.id as number)}>
+                <RouteIcon /> Journey
+              </Button>
+            ) : null}
+          </div>
+        ) : started ? (
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="sm" variant="ghost" className={TOUCH} onClick={() => setJourneyId(d.id as number)}>
+              <RouteIcon /> Journey
+            </Button>
           </div>
         ) : null}
         {withheld ? <p className="text-xs text-ink-muted">{withheld}</p> : null}
@@ -173,7 +244,7 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
     );
   };
 
-  const featured = overview?.activeTrip ?? overview?.nextTrip;
+  const featured = (overview?.activeTrip ? (activeDispatch ?? overview.activeTrip) : undefined) ?? overview?.nextTrip;
   const hours = hoursQ.data?.summary;
   const score = scoreQ.data?.score;
   const templateItems = useMemo(() => (templateQ.data?.items ?? []).filter((i): i is ChecklistItem & { key: string } => !!i.key), [templateQ.data]);
@@ -181,7 +252,7 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
   const leaveCounts = countByStatus(leaveItems);
   const startChecklist = control("checklist.submit", templateItems.length ? null : templateQ.error ? "The checklist couldn't be loaded" : templateQ.data ? "The server returned no checklist items" : "Loading the checklist");
   const requestLeave = control("leave.create");
-  const shiftControl = control(shift ? "shift.end" : "shift.start");
+  const shiftControl = control(shiftOpen ? "shift.end" : "shift.start", shiftOpen ? endBlock : null);
   const editContact = control("profile.update");
 
   if (!canRead) {
@@ -225,12 +296,53 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
                 <StatTile
                   icon={Clock}
                   label="Shift"
-                  value={overview.currentShift?.open ? "On shift" : "Not on shift"}
-                  hint={overview.currentShift?.open && overview.currentShift.startedAt ? `Since ${formatTime(overview.currentShift.startedAt)}` : undefined}
-                  tone={overview.currentShift?.open ? "success" : "neutral"}
+                  value={shiftOpen ? "On shift" : "Not on shift"}
+                  hint={shiftOpen && shift?.startedAt ? `Since ${formatTime(shift.startedAt)}${shift.deviceName ? ` · ${shift.deviceName}` : ""}` : undefined}
+                  tone={shiftOpen ? "success" : "neutral"}
                 />
                 <StatTile icon={RouteIcon} label="Trips today" value={formatNumber(overview.today?.length ?? 0)} hint={overview.nextTrip?.scheduledStart ? `Next at ${formatTime(overview.nextTrip.scheduledStart)}` : undefined} />
               </div>
+              <Panel aria-label="Shift" className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 text-[13px]">
+                  <p className="font-semibold text-ink">{shiftOpen ? `Shift #${shift?.id ?? ""} open` : "Start your shift to begin trips"}</p>
+                  <p className="text-[12px] text-ink-muted">
+                    {shiftOpen
+                      ? [shift?.startedAt ? `Started ${when(shift.startedAt)}` : null, (shift?.dispatches ?? []).length ? `${(shift?.dispatches ?? []).length} trip(s) in this shift` : "No trips started in this shift yet"].filter(Boolean).join(" · ")
+                      : "You can start the shift even if the vehicle is already moving."}
+                  </p>
+                  {shift?.activeVendorTrip?.tripId ? (
+                    <p className="mt-1 inline-flex items-center gap-1 rounded-inner bg-info-soft px-2 py-0.5 text-[11.5px] text-ink">
+                      <Truck className="size-3.5" aria-hidden /> GPS trip {shift.activeVendorTrip.tripId} in progress since {when(shift.activeVendorTrip.startTime ?? undefined)}
+                      {shift.activeVendorTrip.startedBeforeShift ? " (started before the shift)" : ""}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="shrink-0">
+                  {shiftOpen ? (
+                    <Button variant="outline" className={TOUCH} onClick={() => setPending({ kind: "shift-end" })} disabled={shiftControl.disabled}>
+                      <Square /> End shift
+                    </Button>
+                  ) : (
+                    <Button className={TOUCH} onClick={() => setPending({ kind: "shift-start" })} disabled={shiftControl.disabled}>
+                      <Play /> Start shift
+                    </Button>
+                  )}
+                  <ControlNote control={shiftControl} />
+                </div>
+              </Panel>
+              {arrivalWaiting && activeDispatch ? (
+                <Panel aria-label="Arrival detected" className="flex flex-col gap-3 border-warning/40 bg-warning-soft/40 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="flex items-start gap-2 text-[13px] text-ink">
+                    <MapPinned className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />
+                    <span>
+                      <span className="font-semibold">You have reached the destination.</span> Complete the trip, or choose Not yet if you are not done.
+                    </span>
+                  </p>
+                  <Button size="sm" className={TOUCH} onClick={() => setDismissedArrival(null)} disabled={control("work.execute").disabled}>
+                    Answer
+                  </Button>
+                </Panel>
+              ) : null}
               <Panel aria-label={overview.activeTrip ? "Current trip" : "Next trip"} className="p-5">
                 <p className="mb-2 text-[11.5px] font-semibold tracking-wide text-ink-subtle uppercase">{overview.activeTrip ? "Current trip" : "Next trip"}</p>
                 {featured ? (
@@ -296,8 +408,32 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
                   </div>
                 </div>
                 {shift?.deviceName ? <p className="mt-3 inline-flex items-center gap-1.5 text-[13px] text-ink"><Truck className="size-3.5 text-ink-subtle" aria-hidden /> {shift.deviceName}</p> : null}
+                {shift?.activeVendorTrip?.tripId ? (
+                  <p className="mt-2 text-[12px] text-ink-muted">
+                    GPS trip {shift.activeVendorTrip.tripId} in progress since {when(shift.activeVendorTrip.startTime ?? undefined)}
+                    {shift.activeVendorTrip.startedBeforeShift ? " — it started before this shift" : ""}.
+                  </p>
+                ) : null}
+                {(shift?.dispatches ?? []).length ? (
+                  <ul className="mt-3 space-y-1 text-[12.5px]">
+                    {(shift?.dispatches ?? []).map((sd, i) => (
+                      <li key={sd.id ?? i} className="flex flex-wrap items-center gap-1.5">
+                        <ServerStatus value={sd.status ?? undefined} />
+                        <span className="font-medium">{sd.title ?? `Trip ${sd.id}`}</span>
+                        <span className="text-ink-muted">
+                          · {when(sd.startedAt ?? undefined)} → {sd.completedAt ? when(sd.completedAt) : "in progress"}
+                        </span>
+                        {sd.id !== undefined ? (
+                          <Button size="xs" variant="ghost" onClick={() => setJourneyId(sd.id as number)}>
+                            Journey
+                          </Button>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
                 <div className="mt-auto pt-5">
-                  {shift ? (
+                  {shiftOpen ? (
                     <Button variant="outline" className={cn("w-full sm:w-auto", TOUCH)} onClick={() => setPending({ kind: "shift-end" })} disabled={shiftControl.disabled}>
                       <Square /> End shift
                     </Button>
@@ -604,6 +740,16 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
         ) : null}
       </ConfirmDialog>
 
+      <JourneyPanel dispatchId={journeyId} mode="driver" onClose={() => setJourneyId(null)} onChanged={refresh} refreshKey={version} />
+      <ArrivalDialog
+        dispatch={activeDispatch ?? null}
+        open={arrivalOpen}
+        onDismiss={() => activeDispatch && setDismissedArrival(arrivalPromptKey(activeDispatch))}
+        onAnswer={answerArrival}
+        completeDisabled={control("work.execute").disabled && control("work.execute").block !== "processing"}
+        notYetDisabled={control("work.execute").disabled && control("work.execute").block !== "processing"}
+        disabledReason={control("work.execute").block === "permission" ? control("work.execute").reason : null}
+      />
       <ContactPanel open={contactOpen} current={me} onClose={() => setContactOpen(false)} onSaved={() => (setContactOpen(false), refresh())} />
       <DriverLeavePanel open={leaveOpen} onClose={() => setLeaveOpen(false)} onSaved={() => (setLeaveOpen(false), refresh())} />
       <ChecklistPanel open={checklistOpen} items={templateItems} vehicleId={vehicleId} dispatchId={overview?.activeTrip?.id} onClose={() => setChecklistOpen(false)} onSaved={() => (setChecklistOpen(false), refresh())} />

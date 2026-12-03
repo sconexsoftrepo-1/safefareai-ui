@@ -176,8 +176,9 @@ test("permission doesn't make every trip eligible: the trip's own record still d
 
 test("the trip buttons are wired to their operation and to a visible reason", () => {
   const ui = read(PAGE);
-  assert.match(ui, /disabled=\{control\(TRIP_OPERATIONS\[a\]\)\.disabled\}/);
-  assert.match(ui, /offered\.map\(\(a\) => control\(TRIP_OPERATIONS\[a\]\)\.reason\)/);
+  // Journey & dispatch: a Start blocked only by the shift / one-trip rule stays visible (disabled) with that reason.
+  assert.match(ui, /disabled=\{control\(TRIP_OPERATIONS\[a\]\)\.disabled \|\| explain\(a\)\}/);
+  assert.match(ui, /offered\.map\(\(a\) => \(explain\(a\) \? availability\[a\] : control\(TRIP_OPERATIONS\[a\]\)\.reason\)\)/);
 });
 
 // ── Leave status ────────────────────────────────────────────────────────────

@@ -17,6 +17,11 @@ import type {
   DriverListQuery,
   DriverRequest,
   EndAssignmentRequest,
+  JourneyDto,
+  SegmentDecisionRequest,
+  SegmentRow,
+  StopDecisionRequest,
+  StopRow,
   LeaveCreateRequest,
   LeaveDto,
   LeaveListQuery,
@@ -90,7 +95,7 @@ export const operationsService = {
 
   // ── Dispatch ───────────────────────────────────────────────────────────────
 
-  /** GET /api/v1/dispatches → ApiResponseListRow. */
+  /** GET /api/v1/dispatches {from, to, status[], driverId, deviceId, shiftId, pageNumber, pageSize} → ApiResponseListRow. */
   async listDispatches(query: DispatchListQuery, signal?: AbortSignal): Promise<ListResult<DispatchDto>> {
     return toList(await api.get<DispatchDto[]>("/dispatches", { query: { ...query }, signal }));
   },
@@ -123,6 +128,36 @@ export const operationsService = {
   /** GET /api/v1/dispatches/{id}/verification → ApiResponseVerificationDto. */
   async verification(id: number, signal?: AbortSignal): Promise<VerificationDto> {
     return (await api.get<VerificationDto>(`/dispatches/${id}/verification`, { signal })).data ?? {};
+  },
+
+  // ── Journey (openapi-journey-dispatch.json) ──────────────────────────────
+
+  /** GET /api/v1/dispatches/{id}/journey → ApiResponseJourneyDto (dispatch.read). */
+  async journey(id: number, signal?: AbortSignal): Promise<JourneyDto> {
+    return (await api.get<JourneyDto>(`/dispatches/${id}/journey`, { signal })).data ?? {};
+  },
+
+  /**
+   * POST /api/v1/dispatches/{id}/journey/reconcile → ApiResponseJourneyDto (dispatch.update). Manual only: the
+   * backend reconciles automatically, so the UI never calls this on a timer.
+   */
+  async reconcileJourney(id: number): Promise<JourneyDto> {
+    return (await api.post<JourneyDto>(`/dispatches/${id}/journey/reconcile`)).data ?? {};
+  },
+
+  /** PUT /api/v1/dispatches/{id}/stops/{stopId} → ApiResponseStopRow (dispatch.update). */
+  async classifyStop(id: number, stopId: number, body: StopDecisionRequest): Promise<StopRow> {
+    return (await api.put<StopRow>(`/dispatches/${id}/stops/${stopId}`, body)).data ?? {};
+  },
+
+  /** GET /api/v1/dispatches/trip-segments/review {pageNumber, pageSize} → ApiResponseListSegmentRow (dispatch.read). */
+  async segmentReviewQueue(query: { pageNumber?: number; pageSize?: number }, signal?: AbortSignal): Promise<ListResult<SegmentRow>> {
+    return toList(await api.get<SegmentRow[]>("/dispatches/trip-segments/review", { query: { ...query }, signal }));
+  },
+
+  /** POST /api/v1/dispatches/{id}/trip-segments/{segmentId}/resolve → ApiResponseSegmentRow (dispatch.update). */
+  async resolveSegment(id: number, segmentId: number, body: SegmentDecisionRequest): Promise<SegmentRow> {
+    return (await api.post<SegmentRow>(`/dispatches/${id}/trip-segments/${segmentId}/resolve`, body)).data ?? {};
   },
 
   /** GET /api/v1/dispatches/conflicts {from, to} → ApiResponseListConflictDto. */

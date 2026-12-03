@@ -43,3 +43,62 @@ export function greeting(now: Date) {
   const hour = Math.floor(((now.getTime() + IST_OFFSET_MS) % DAY) / HOUR);
   return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 }
+
+// ── Fleet calendar days as API ranges ────────────────────────────────────────
+// The backend's ranges are [from, to) and its plain dates / "today" defaults are UTC dates. To filter by an IST
+// calendar day the request must carry explicit IST boundaries, so these helpers send "YYYY-MM-DDT00:00:00+05:30".
+// Responses are parsed with the standard ISO-8601 parser (`new Date(iso)` honours the offset); nothing here adds
+// or subtracts 5 h 30 m from a response timestamp.
+
+export const FLEET_OFFSET = "+05:30";
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** "YYYY-MM-DD" (an IST calendar day) → "YYYY-MM-DDT00:00:00+05:30", or null when not a real date. */
+export function fleetDayStart(date: string): string | null {
+  const m = ISO_DATE.exec(date.trim());
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const check = new Date(Date.UTC(y, mo - 1, d));
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return null;
+  return `${m[1]}-${m[2]}-${m[3]}T00:00:00${FLEET_OFFSET}`;
+}
+
+/** The IST calendar day after "YYYY-MM-DD", as "YYYY-MM-DD" (null when invalid). */
+export function nextFleetDay(date: string): string | null {
+  if (!fleetDayStart(date)) return null;
+  const [y, mo, d] = date.trim().split("-").map(Number);
+  return new Date(Date.UTC(y, mo - 1, d + 1)).toISOString().slice(0, 10);
+}
+
+/**
+ * Inclusive IST calendar days `fromDate`…`toDate` as the API's half-open range: from = start of `fromDate`,
+ * to = start of the day after `toDate`. Either side may be blank (left out). Null when a given date is invalid or the
+ * range is reversed.
+ */
+export function fleetDayRange(fromDate: string, toDate: string): { from?: string; to?: string } | null {
+  const out: { from?: string; to?: string } = {};
+  if (fromDate.trim()) {
+    const f = fleetDayStart(fromDate);
+    if (!f) return null;
+    out.from = f;
+  }
+  if (toDate.trim()) {
+    const next = nextFleetDay(toDate);
+    if (!next) return null;
+    out.to = fleetDayStart(next)!;
+  }
+  if (fromDate.trim() && toDate.trim() && toDate.trim() < fromDate.trim()) return null;
+  return out;
+}
+
+/** Today's IST calendar day as "YYYY-MM-DD". */
+export function fleetToday(now: Date): string {
+  return new Date(now.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** Parses an ISO-8601 instant (any offset) to epoch ms; null when missing or invalid. Never shifts the offset. */
+export function isoInstant(v: string | null | undefined): number | null {
+  if (typeof v !== "string" || !v.trim()) return null;
+  const t = Date.parse(v);
+  return Number.isNaN(t) ? null : t;
+}

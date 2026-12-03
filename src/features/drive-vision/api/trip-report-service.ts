@@ -2,6 +2,7 @@ import { api, onSessionEnded } from "./client";
 import { readSource } from "./fleet-service";
 import { getTenantSelection } from "./tenant-context";
 import type { DataSourceExtend } from "./types";
+import type { MasterTripListQuery, MasterTripReportDto, MasterTripReportQuery, MasterTripRow } from "./types-journey";
 import type { TripListDto, TripListQuery, TripReportDto, TripReportQuery } from "./types-trip-report";
 
 /**
@@ -60,6 +61,28 @@ function assertValid(message: string | null) {
   if (message) throw new RangeError(message);
 }
 
+export interface MasterTripListResult {
+  rows: MasterTripRow[];
+  /** The envelope's `total` (all matching records), else the rows on this page. */
+  total: number;
+  source: DataSourceExtend | null;
+}
+
+export interface MasterTripReportResult {
+  data: MasterTripReportDto;
+  source: DataSourceExtend | null;
+}
+
+/** Same defaults as the single-trip report (and the endpoint's own defaults for route and evidence). */
+export const FULL_MASTER_TRIP_REPORT: Required<Pick<MasterTripReportQuery, "includeRoute" | "maxRoutePoints" | "includeEvidence">> = { ...FULL_TRIP_REPORT };
+
+/** Spec limits for GET /reports/master-trips; returns a message for the first violation, or null. */
+export function validateMasterTripListQuery(q: MasterTripListQuery): string | null {
+  if (q.pageNumber !== undefined && (!Number.isInteger(q.pageNumber) || q.pageNumber < 1)) return "pageNumber must be 1 or more.";
+  if (q.pageSize !== undefined && (!Number.isInteger(q.pageSize) || q.pageSize < 1 || q.pageSize > TRIP_LIST_MAX_PAGE_SIZE)) return `pageSize must be from 1 to ${TRIP_LIST_MAX_PAGE_SIZE}.`;
+  return null;
+}
+
 export const tripReportService = {
   /** GET /api/v1/reports/trips → ApiResponseTripListDto. */
   async listTrips(query: TripListQuery, signal?: AbortSignal): Promise<TripListResult> {
@@ -79,12 +102,43 @@ export const tripReportService = {
   },
 };
 
+export const masterTripReportService = {
+  /**
+   * GET /api/v1/reports/master-trips → ApiResponseListMasterTripRow (report.read). One row per dispatch ("master
+   * trip"); `from`/`to` filter the window [from, to).
+   */
+  async list(query: MasterTripListQuery, signal?: AbortSignal): Promise<MasterTripListResult> {
+    assertValid(validateMasterTripListQuery(query));
+    const res = await api.get<MasterTripRow[]>("/reports/master-trips", { query: { ...query }, signal });
+    const rows = Array.isArray(res.data) ? res.data.filter((r) => r && typeof r === "object") : [];
+    return { rows, total: typeof res.total === "number" ? res.total : rows.length, source: readSource(res.extend) };
+  },
+
+  /**
+   * GET /api/v1/reports/master-trips/{masterTripId} → ApiResponseMasterTripReportDto (report.read). Covers GPS
+   * departure → GPS arrival (with the backend's driver-time fallbacks), unlike the journey detail, which covers the
+   * driver's Start Trip → Complete Trip window.
+   */
+  async report(masterTripId: number, query: MasterTripReportQuery = FULL_MASTER_TRIP_REPORT, signal?: AbortSignal): Promise<MasterTripReportResult> {
+    if (!Number.isSafeInteger(masterTripId) || masterTripId < 1) throw new RangeError("masterTripId must be a positive whole number.");
+    assertValid(validateTripReportQuery(query));
+    const res = await api.get<MasterTripReportDto>(`/reports/master-trips/${masterTripId}`, { query: { ...query }, signal });
+    return { data: res.data ?? {}, source: readSource(res.extend) };
+  },
+};
+
 // ── One request per trip (per tenant) ────────────────────────────────────────
 
 const reports = new Map<string, Promise<TripReportResult>>();
 const MAX_CACHED = 20;
 
-if (typeof window !== "undefined") onSessionEnded(() => reports.clear());
+const masterReports = new Map<string, Promise<MasterTripReportResult>>();
+
+if (typeof window !== "undefined")
+  onSessionEnded(() => {
+    reports.clear();
+    masterReports.clear();
+  });
 
 /**
  * The full report for a trip, fetched at most once at a time: concurrent View / Download clicks share one request,
@@ -104,7 +158,22 @@ export function loadTripReport(tripId: number): Promise<TripReportResult> {
   return request;
 }
 
+/** The full master trip report, shared by concurrent View / Download clicks (same rules as loadTripReport). */
+export function loadMasterTripReport(masterTripId: number): Promise<MasterTripReportResult> {
+  const key = `${getTenantSelection()?.tenantId ?? "own"}:${masterTripId}`;
+  const cached = masterReports.get(key);
+  if (cached) return cached;
+  const request = masterTripReportService.report(masterTripId, FULL_MASTER_TRIP_REPORT);
+  masterReports.set(key, request);
+  request.catch(() => {
+    if (masterReports.get(key) === request) masterReports.delete(key);
+  });
+  while (masterReports.size > MAX_CACHED) masterReports.delete(masterReports.keys().next().value!);
+  return request;
+}
+
 /** For tests. */
 export function clearTripReportCache() {
   reports.clear();
+  masterReports.clear();
 }

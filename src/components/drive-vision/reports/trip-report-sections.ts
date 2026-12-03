@@ -62,7 +62,7 @@ export type Block =
   | { kind: "score"; score: string; grade: string; rating: string; items: Card[] };
 
 export interface ReportSection {
-  id: "overview" | "journey" | "vehicle-driver" | "dispatch" | "mileage" | "speed" | "safety" | "events" | "geofence-passengers" | "compliance";
+  id: "overview" | "journey" | "vehicle-driver" | "dispatch" | "mileage" | "speed" | "safety" | "events" | "geofence-passengers" | "compliance" | "master-trip" | "times" | "driving-idle" | "gps-trips";
   letter: string;
   title: string;
   blocks: Block[];
@@ -75,6 +75,8 @@ export interface ReportHeader {
   vehicle: string;
   driver: string;
   period: string;
+  /** Header labels; the single-trip report uses "Trip ID" / "Trip period". */
+  labels?: { id: string; period: string; subject: string };
 }
 
 export interface ReportEvent {

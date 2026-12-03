@@ -913,3 +913,4 @@ export interface VoiceDto {
 }
 
 export * from "./types-operations";
+export * from "./types-journey";

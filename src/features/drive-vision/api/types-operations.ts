@@ -150,8 +150,13 @@ export interface TripDetailDto {
   stops?: StopDto[];
 }
 
+/**
+ * Trip route point (GET /trips/{id}/route). The frontend has always read `deviceTime`; the latest contract's colliding
+ * `RoutePoint` schema names it `time`, so both are accepted (see normalizeTripRoute).
+ */
 export interface RoutePointDto {
   deviceTime?: string;
+  time?: string;
   lat?: number;
   lon?: number;
   speedKmh?: number;
@@ -174,7 +179,10 @@ export interface DaySummary {
   drivingSeconds?: number;
 }
 
-/** `SummaryDto` (GET /trips/summary). */
+/**
+ * `SummaryDto` (GET /trips/summary) in the trip-controller shape. openapi-journey-dispatch.json lists the journey
+ * `SummaryDto` for this endpoint because of a springdoc schema-name collision; normalizeTripSummary accepts both.
+ */
 export interface TripSummaryDto {
   from?: string;
   to?: string;
@@ -790,6 +798,10 @@ export interface NotificationDetails {
   alarmTime?: string;
   /** The vendor's local clock as text, with no time zone: "2026-11-04 09:50:54". */
   vendorAlarmTime?: string;
+  /** DISPATCH notifications: e.g. "CONFIRM_ARRIVAL" (sample 08). Informational only — never answers the dispatch. */
+  action?: string;
+  arrivalDetectedAt?: string;
+  options?: string[];
 }
 
 export interface NotificationTabDto {
@@ -911,7 +923,63 @@ export interface DispatchDto {
   createdAt?: string;
   updatedAt?: string;
   pendingSwapRequestId?: number;
+  // ── Journey & dispatch fields (openapi-journey-dispatch.json `Row`); all nullable ──
+  originLat?: number | null;
+  originLon?: number | null;
+  originRadiusM?: number | null;
+  destinationLat?: number | null;
+  destinationLon?: number | null;
+  destinationRadiusM?: number | null;
+  /** Start Trip pressed by the driver (start of reporting coverage). */
+  driverStartedAt?: string | null;
+  /** GPS departure from the origin zone (recorded only; GPS never changes the status). */
+  systemStartedAt?: string | null;
+  /** Complete Trip pressed by the driver. */
+  driverCompletedAt?: string | null;
+  /** GPS arrival at the destination zone (recorded only). */
+  systemCompletedAt?: string | null;
+  startMethod?: StartCompletionMethod | null;
+  completionMethod?: StartCompletionMethod | null;
+  gpsStatus?: DispatchGpsStatus | null;
+  gpsCheckedAt?: string | null;
+  shiftId?: number | null;
+  originPlaceId?: string | null;
+  destinationPlaceId?: string | null;
+  waypoints?: Waypoint[] | null;
+  routePolyline?: string | null;
+  estimatedDistanceM?: number | null;
+  estimatedDurationS?: number | null;
+  /** Seconds inside the destination zone before an arrival is detected (null = server default). */
+  destinationDwellSeconds?: number | null;
+  /** null until GPS detects an arrival. */
+  arrivalStatus?: ArrivalStatus | null;
+  arrivalDetectedAt?: string | null;
+  arrivalNotifiedAt?: string | null;
+  arrivalRespondedAt?: string | null;
 }
+
+/** `DISPATCH_STATUS` (GET /reference/statuses). Terminal: COMPLETED, CANCELLED. */
+export const DISPATCH_STATUSES = ["ASSIGNED", "ACCEPTED", "DECLINED", "IN_PROGRESS", "COMPLETED", "CANCELLED"] as const;
+export type DispatchStatus = (typeof DISPATCH_STATUSES)[number];
+/** `ARRIVAL_STATUS`: DETECTED → NOT_YET (driver) → DETECTED (new arrival) … → CONFIRMED (Complete Trip). */
+export const ARRIVAL_STATUSES = ["DETECTED", "NOT_YET", "CONFIRMED"] as const;
+export type ArrivalStatus = (typeof ARRIVAL_STATUSES)[number];
+export const DISPATCH_GPS_STATUSES = ["PENDING", "AT_ORIGIN", "DEPARTED", "ARRIVING", "ARRIVED", "NOT_REACHED", "NO_LOCATION"] as const;
+export type DispatchGpsStatus = (typeof DISPATCH_GPS_STATUSES)[number];
+export const START_COMPLETION_METHODS = ["MANUAL", "GPS_AUTO"] as const;
+export type StartCompletionMethod = (typeof START_COMPLETION_METHODS)[number];
+
+/** `Waypoint` (DispatchRequest.waypoints, at most 25). */
+export interface Waypoint {
+  lat: number;
+  lon: number;
+  /** ≤ 300. */
+  address?: string | null;
+  /** Google Place ID, ≤ 300. */
+  placeId?: string | null;
+}
+
+export const DISPATCH_MAX_WAYPOINTS = 25;
 
 export interface DispatchRequest {
   deviceId: number;
@@ -925,12 +993,33 @@ export interface DispatchRequest {
   reportingTime?: string;
   scheduledStart: string;
   scheduledEnd: string;
+  /** −90…90. */
+  originLat?: number;
+  /** −180…180. */
+  originLon?: number;
+  /** 20…5000 m. */
+  originRadiusM?: number;
+  destinationLat?: number;
+  destinationLon?: number;
+  /** 20…5000 m. */
+  destinationRadiusM?: number;
+  originPlaceId?: string;
+  destinationPlaceId?: string;
+  /** ≤ 25. */
+  waypoints?: Waypoint[];
+  /** Encoded polyline of the planned route, ≤ 100 000 characters. */
+  routePolyline?: string;
+  estimatedDistanceM?: number;
+  estimatedDurationS?: number;
+  /** 10…3600 s. */
+  destinationDwellSeconds?: number;
 }
 
 export interface DispatchListQuery extends TimeWindowQuery {
   status?: string[];
   driverId?: number;
   deviceId?: number;
+  shiftId?: number;
   pageNumber?: number;
   pageSize?: number;
 }
@@ -1035,6 +1124,31 @@ export interface ShiftDto {
   endOdometerKm?: number;
   distanceKm?: number;
   note?: string;
+  /** Dispatches started inside this shift (several per shift). */
+  dispatches?: ShiftDispatchDto[] | null;
+  /** The dispatch IN_PROGRESS in this shift, if any. */
+  activeDispatchId?: number | null;
+  /** A vendor (GPS) trip that was already running, e.g. the shift started while the vehicle was moving. */
+  activeVendorTrip?: ActiveVendorTripDto | null;
+}
+
+/** `ShiftDispatchDto`. */
+export interface ShiftDispatchDto {
+  id?: number;
+  title?: string | null;
+  origin?: string | null;
+  destination?: string | null;
+  status?: "IN_PROGRESS" | "COMPLETED" | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  arrivalStatus?: string | null;
+}
+
+/** `ActiveVendorTripDto`. */
+export interface ActiveVendorTripDto {
+  tripId?: number | null;
+  startTime?: string | null;
+  startedBeforeShift?: boolean | null;
 }
 
 export interface ShiftListQuery extends TimeWindowQuery {

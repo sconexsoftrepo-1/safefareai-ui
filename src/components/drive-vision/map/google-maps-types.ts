@@ -127,3 +127,92 @@ export interface GoogleMapsRuntime {
   maps: MapsLibrary;
   core: CoreLibrary;
 }
+
+// ── Places (New) and Routes — used only by the dispatch route planner ────────
+// https://developers.google.com/maps/documentation/javascript/reference/autocomplete-data
+// https://developers.google.com/maps/documentation/javascript/reference/directions
+
+export interface LatLng {
+  lat(): number;
+  lng(): number;
+}
+
+export interface AutocompleteSessionToken {
+  readonly __brand?: "AutocompleteSessionToken";
+}
+
+export interface FormattableText {
+  text: string;
+}
+
+export interface PlacePrediction {
+  placeId: string;
+  text: FormattableText;
+  mainText?: FormattableText | null;
+  secondaryText?: FormattableText | null;
+  toPlace(): Place;
+}
+
+export interface AutocompleteSuggestion {
+  placePrediction: PlacePrediction | null;
+}
+
+export interface Place {
+  id: string;
+  displayName?: string | null;
+  formattedAddress?: string | null;
+  location?: LatLng | null;
+  fetchFields(options: { fields: string[] }): Promise<{ place: Place }>;
+}
+
+export interface AutocompleteRequest {
+  input: string;
+  sessionToken?: AutocompleteSessionToken;
+  includedRegionCodes?: string[];
+  language?: string;
+}
+
+export interface PlacesLibrary {
+  /** new Place({ id }) — a place by Place ID, accepted as a route origin / destination / intermediate. */
+  Place: new (options: { id: string }) => Place;
+  AutocompleteSessionToken: new () => AutocompleteSessionToken;
+  AutocompleteSuggestion: { fetchAutocompleteSuggestions(request: AutocompleteRequest): Promise<{ suggestions: AutocompleteSuggestion[] }> };
+}
+
+// Routes library (modern): https://developers.google.com/maps/documentation/javascript/reference/route
+// Replaces the legacy DirectionsService, which needs the (legacy) Directions API.
+
+/** google.maps.LatLngAltitude: `lat` / `lng` are numeric properties (not methods, unlike LatLng). */
+export interface LatLngAltitude {
+  lat: number;
+  lng: number;
+  altitude?: number;
+}
+
+/** routes.Waypoint (request side). `via` is left unset: every intermediate is a stopover. */
+export interface RouteWaypoint {
+  location: LatLngLiteral | Place;
+}
+
+export interface ComputeRoutesRequest {
+  origin: LatLngLiteral | Place;
+  destination: LatLngLiteral | Place;
+  intermediates?: RouteWaypoint[];
+  travelMode?: string;
+  /** Required response field mask (Route property names). */
+  fields: string[];
+  optimizeWaypointOrder?: boolean;
+}
+
+/** routes.Route (response side): only what the dispatch editor requests. */
+export interface RouteResult {
+  path?: (LatLngAltitude | LatLng)[] | null;
+  distanceMeters?: number | null;
+  durationMillis?: number | null;
+  viewport?: LatLngBounds | null;
+  createPolylines(options?: { polylineOptions?: PolylineOptions }): Polyline[];
+}
+
+export interface RoutesLibrary {
+  Route: { computeRoutes(request: ComputeRoutesRequest): Promise<{ routes?: RouteResult[] | null }> };
+}

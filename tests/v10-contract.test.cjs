@@ -127,6 +127,17 @@ const OFF_SPEC_CALLS = {
   // Trip reports — latest Swagger saved as docs/openapi/api-docs-2026-11-17.json (operationIds `trips`, `trip`); tests/trip-reports.test.cjs.
   "GET /reports/trips": "Trip report list (filters, totals, paging)",
   "GET /reports/trips/{}": "Full report for one trip (PDF source)",
+  // Journey & dispatch — latest contract docs/openapi/openapi-journey-dispatch.json; tests/journey-dispatch.test.cjs.
+  "POST /driver/dispatches/{}/arrival/not-yet": "Driver answers a detected arrival: Not yet",
+  "GET /driver/dispatches/{}/journey": "Driver journey detail",
+  "PUT /driver/dispatches/{}/stops/{}": "Driver classifies a stop",
+  "GET /dispatches/{}/journey": "Fleet journey detail",
+  "POST /dispatches/{}/journey/reconcile": "Manual journey reconciliation",
+  "PUT /dispatches/{}/stops/{}": "Fleet classifies a stop",
+  "GET /dispatches/trip-segments/review": "Trip segment review queue",
+  "POST /dispatches/{}/trip-segments/{}/resolve": "Accept / reject a trip segment",
+  "GET /reports/master-trips": "Master trip report list",
+  "GET /reports/master-trips/{}": "Full master trip report",
 };
 
 /** Query parameters outside V10, each from a backend-supplied contract. */
@@ -141,6 +152,10 @@ const OFF_SPEC_QUERY = [
   // Device ↔ vehicle mapping: DeviceRequest.vehicleId / unlinkVehicle (latest Swagger DeviceRequest and
   // docs/contracts/vehicle-api.txt "FITTING A DEVICE IN A VEHICLE"); not in the api-docs-v10.json snapshot.
   /^(POST \/api\/v1\/devices|PUT \/api\/v1\/devices\/\{id\}) body\.(vehicleId|unlinkVehicle): field sent by the frontend is not in the V10 request schema/,
+  // Journey & dispatch (docs/openapi/openapi-journey-dispatch.json): new dispatch `Row` / `DispatchRequest` / `ShiftDto`
+  // fields and the `shiftId` list filter; checked against that contract in tests/journey-dispatch.test.cjs.
+  /\/api\/v1\/(dispatches|driver\/dispatches)[^ ]* \?shiftId: query parameter sent by the frontend is not a V10 parameter/,
+  /\.(originLat|originLon|originRadiusM|destinationLat|destinationLon|destinationRadiusM|driverStartedAt|systemStartedAt|driverCompletedAt|systemCompletedAt|startMethod|completionMethod|gpsStatus|gpsCheckedAt|shiftId|originPlaceId|destinationPlaceId|waypoints|routePolyline|estimatedDistanceM|estimatedDurationS|destinationDwellSeconds|arrivalStatus|arrivalDetectedAt|arrivalNotifiedAt|arrivalRespondedAt|dispatches|activeDispatchId|activeVendorTrip): field (read|sent) by the frontend is not in the V10 (response|request) schema/,
 ];
 
 test("every call site matches a V10 operation (method + path), except the documented off-spec calls", () => {

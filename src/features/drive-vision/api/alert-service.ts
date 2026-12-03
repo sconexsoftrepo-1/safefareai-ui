@@ -66,6 +66,15 @@ export const alertService = {
     return (await api.get<NotificationPollDto>("/notifications/poll", { query: { limit }, signal })).data ?? {};
   },
 
+  /**
+   * GET /api/v1/notifications?type=DISPATCH&unreadOnly=true → unread Dispatch notifications (e.g. "You have reached
+   * the destination"). /notifications/poll only fills the AI_EVENT and ALARM tabs, so Dispatch notifications are read
+   * here. Reading or acknowledging one never answers the dispatch: Complete Trip / Not Yet call the dispatch APIs.
+   */
+  async unreadDispatchNotifications(pageSize = 20, signal?: AbortSignal): Promise<ListResult<NotificationDto>> {
+    return toList(await api.get<NotificationDto[]>("/notifications", { query: { type: "DISPATCH", unreadOnly: true, pageNumber: 1, pageSize }, signal }));
+  },
+
   /** GET /api/v1/notifications → ApiResponseListNotificationDto. */
   async listNotifications(query: NotificationListQuery, signal?: AbortSignal): Promise<ListResult<NotificationDto>> {
     return toList(await api.get<NotificationDto[]>("/notifications", { query: { ...query }, signal }));

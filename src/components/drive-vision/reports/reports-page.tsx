@@ -18,10 +18,12 @@ import { LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState, DataSourceBadge, DataSourceNotice } from "../shared/api-states";
 import { REPORT_KINDS, REPORT_LABEL, REPORT_PAGE_SIZE, isPaged, mileageTotal, reportQuery, type ReportKind } from "./reports-model";
 import { TripReportsPanel } from "./trip-reports-panel";
+import { MasterTripReportsPanel } from "./master-trip-reports-panel";
 
-/** Report tabs: the three existing reports plus Trip Reports (GET /reports/trips). */
-type ReportTab = ReportKind | "trips";
+/** Report tabs: the three existing reports, Trip Reports (GET /reports/trips) and Master Trip Reports (GET /reports/master-trips). */
+type ReportTab = ReportKind | "trips" | "master-trips";
 const TRIPS_TAB = { value: "trips" as const, label: "Trips" };
+const MASTER_TRIPS_TAB = { value: "master-trips" as const, label: "Master trips" };
 
 type Row = MileageDto | ActivityDto;
 
@@ -55,7 +57,18 @@ const ACTIVITY_COLUMNS: DataTableColumn<ActivityDto>[] = [
  * TripReportsPanel (GET /reports/trips with per-trip PDF reports).
  */
 export function ReportsPage() {
-  const [tab, setTab] = useState<ReportKind | "trips">("mileage");
+  const [tab, setTab] = useState<ReportTab>("mileage");
+  if (tab === "master-trips") {
+    return (
+      <div>
+        <PageHeader title="Reports" description="Master trip reports · one per dispatch, GPS departure → GPS arrival · view or download as PDF" />
+        <div className="mb-3">
+          <ReportTabs value={tab} onChange={setTab} />
+        </div>
+        <MasterTripReportsPanel />
+      </div>
+    );
+  }
   if (tab === "trips") {
     return (
       <div>
@@ -71,7 +84,7 @@ export function ReportsPage() {
 }
 
 function ReportTabs({ value, onChange }: { value: ReportTab; onChange: (tab: ReportTab) => void }) {
-  return <SegmentedControl<ReportTab> label="Report" value={value} onChange={onChange} options={[...REPORT_KINDS.map((k) => ({ value: k, label: REPORT_LABEL[k] })), TRIPS_TAB]} />;
+  return <SegmentedControl<ReportTab> label="Report" value={value} onChange={onChange} options={[...REPORT_KINDS.map((k) => ({ value: k, label: REPORT_LABEL[k] })), TRIPS_TAB, MASTER_TRIPS_TAB]} />;
 }
 
 /** The mileage / driving / parking reports, unchanged apart from sharing the tab control. */

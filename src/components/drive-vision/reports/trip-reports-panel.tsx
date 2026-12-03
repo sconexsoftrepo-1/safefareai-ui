@@ -58,7 +58,7 @@ import {
 
 type Busy = "view" | "pdf";
 
-function ErrorBox({ error, onRetry, className }: { error: unknown; onRetry?: () => void; className?: string }) {
+export function ErrorBox({ error, onRetry, className }: { error: unknown; onRetry?: () => void; className?: string }) {
   const e = describeTripReportError(error);
   return (
     <div role="alert" className={cn("flex flex-col items-center px-6 py-10 text-center", className)}>
@@ -385,7 +385,7 @@ function TripReportDrawer({ tripId, onClose, onDownload, downloading }: { tripId
   );
 }
 
-function ReportView({ doc, source }: { doc: ReportDocument; source: TripReportResult["source"] }) {
+export function ReportView({ doc, source }: { doc: ReportDocument; source: TripReportResult["source"] }) {
   return (
     <div className="space-y-6 pb-4" data-report-view="">
       <DataSourceNotice source={source} />
@@ -393,10 +393,10 @@ function ReportView({ doc, source }: { doc: ReportDocument; source: TripReportRe
         {(
           [
             ["Generated", doc.header.generatedAt],
-            ["Trip ID", doc.header.tripId],
+            [doc.header.labels?.id ?? "Trip ID", doc.header.tripId],
             ["Vehicle", doc.header.vehicle],
             ["Driver", doc.header.driver],
-            ["Trip period", doc.header.period],
+            [doc.header.labels?.period ?? "Trip period", doc.header.period],
           ] as const
         ).map(([k, v]) => (
           <div key={k} className="min-w-0">

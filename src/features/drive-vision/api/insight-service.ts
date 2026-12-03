@@ -1,3 +1,4 @@
+import { normalizeTripRoute, normalizeTripSummary } from "./trip-adapters";
 import { api, type QueryValue } from "./client";
 import { readSource, toList, type ListResult } from "./fleet-service";
 import type {
@@ -87,13 +88,19 @@ export const insightService = {
   },
 
   /** GET /api/v1/trips/summary → ApiResponseSummaryDto. */
-  tripSummary: (query: Omit<TripListQuery, "pageNumber" | "pageSize">, signal?: AbortSignal) => sourced<TripSummaryDto>("/trips/summary", { ...query }, signal, {}),
+  async tripSummary(query: Omit<TripListQuery, "pageNumber" | "pageSize">, signal?: AbortSignal): Promise<Sourced<TripSummaryDto>> {
+    const res = await sourced<unknown>("/trips/summary", { ...query }, signal, {});
+    return { ...res, data: normalizeTripSummary(res.data) };
+  },
 
   /** GET /api/v1/trips/{id} → ApiResponseTripDetailDto. */
   tripDetail: (id: number, signal?: AbortSignal) => sourced<TripDetailDto>(`/trips/${id}`, undefined, signal, {}),
 
   /** GET /api/v1/trips/{id}/route → ApiResponseRouteDto. `truncated` when the server cut the point list. */
-  tripRoute: (id: number, signal?: AbortSignal) => sourced<RouteDto>(`/trips/${id}/route`, undefined, signal, {}),
+  async tripRoute(id: number, signal?: AbortSignal): Promise<Sourced<RouteDto>> {
+    const res = await sourced<unknown>(`/trips/${id}/route`, undefined, signal, {});
+    return { ...res, data: normalizeTripRoute(res.data) };
+  },
 
   // ── Safety ─────────────────────────────────────────────────────────────────
 
