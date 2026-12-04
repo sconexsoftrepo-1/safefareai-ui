@@ -1,47 +1,69 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CalendarClock, CheckCircle2, CircleX, Loader2, Pencil, Plus, RefreshCw, Repeat2, ShieldQuestion, TriangleAlert } from "lucide-react";
+import { CalendarClock, CheckCircle2, CircleX, Navigation, Pencil, Plus, RefreshCw, Repeat2, Route as RouteIcon, ShieldQuestion, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { operationsService } from "@/features/drive-vision/api/operations-service";
-import { describeApiError, isApiError } from "@/features/drive-vision/api/errors";
-import type { DispatchCheck, DispatchCheckResult, DispatchDto, SwapRequestDto } from "@/features/drive-vision/api/types";
+import { describeApiError } from "@/features/drive-vision/api/errors";
+import type { DispatchCheck, DispatchDto, DispatchListQuery, SwapRequestDto } from "@/features/drive-vision/api/types";
+import { DISPATCH_STATUSES } from "@/features/drive-vision/api/types";
 import { useApiQuery } from "@/features/drive-vision/hooks/use-api-query";
-import { formatDateTime, formatNumber } from "@/features/drive-vision/utils/format";
-import { cn } from "@/lib/utils";
+import { formatDateTime, formatNumber, formatSeconds } from "@/features/drive-vision/utils/format";
+import { fleetDayRange } from "@/features/drive-vision/utils/time";
 import { PageHeader } from "../shared/page-header";
 import { Panel } from "../shared/panel";
 import { DataTable, type DataTableColumn } from "../shared/data-table";
-import { SegmentedControl } from "../shared/filter-bar";
+import { FilterBar, FilterSelect, SegmentedControl } from "../shared/filter-bar";
 import { EmptyState, LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState } from "../shared/api-states";
 import { DetailRow, SlideOverPanel } from "../shared/slide-over-panel";
 import { ConfirmDialog } from "../shared/confirm-dialog";
-import { FormField, fieldA11y } from "../shared/form-field";
+import { FormField } from "../shared/form-field";
 import { StatusBadge } from "../shared/status-badge";
 import { toast } from "../shared/toast-provider";
 import { useActionGate, useCan } from "@/features/drive-vision/access/use-access";
 import { TenantRequiredButton } from "../shared/tenant-required";
-import type { Errors } from "../settings/settings-model";
-import { DISPATCH_MAX, EMPTY_DISPATCH_FORM, dispatchFormFrom, dispatchRequestBody, validateDispatchForm, windowAround, type DispatchField, type DispatchForm } from "./operations-model";
+import { windowAround } from "./operations-model";
 import { usePickers } from "./use-pickers";
 import { IN_PROGRESS_MESSAGE, dispatchSwapState } from "./leave-swap-workflow";
+import { JourneyWorkspace } from "./journey-workspace";
+import { JourneyPanel } from "./journey-detail";
+import { SegmentReviewPanel } from "./segment-review-panel";
+import { arrivalTone, dispatchStatusTone, gpsTone, humanizeCode } from "./journey-model";
+import { formatMeters } from "../map/route-planner";
 
 const PAGE_SIZE = 20;
-type Tab = "dispatches" | "conflicts" | "swaps";
-type Window = "upcoming" | "recent" | "all";
-const WINDOWS: Record<Exclude<Window, "all">, [number, number]> = { upcoming: [1, 14], recent: [14, 0] };
+type Tab = "dispatches" | "conflicts" | "swaps" | "review";
+type Window = "upcoming" | "recent" | "all" | "custom";
+const WINDOWS: Record<"upcoming" | "recent", [number, number]> = { upcoming: [1, 14], recent: [14, 0] };
 
-const time = (v?: string) => (v ? formatDateTime(v) : "—");
+const time = (v?: string | null) => (v ? formatDateTime(v) : "—");
+
+interface DispatchFilters {
+  status: string;
+  driverId: string;
+  deviceId: string;
+  shiftId: string;
+  /** IST calendar days "YYYY-MM-DD" for the Dates window; sent as explicit +05:30 boundaries, [from, to). */
+  fromDate: string;
+  toDate: string;
+}
+const EMPTY_FILTERS: DispatchFilters = { status: "", driverId: "", deviceId: "", shiftId: "", fromDate: "", toDate: "" };
+const filterQuery = (f: DispatchFilters): Pick<DispatchListQuery, "status" | "driverId" | "deviceId" | "shiftId"> => ({
+  ...(f.status ? { status: [f.status] } : {}),
+  ...(/^\d+$/.test(f.driverId) ? { driverId: Number(f.driverId) } : {}),
+  ...(/^\d+$/.test(f.deviceId) ? { deviceId: Number(f.deviceId) } : {}),
+  ...(/^\d+$/.test(f.shiftId) ? { shiftId: Number(f.shiftId) } : {}),
+});
 
 function Status({ value }: { value?: string }) {
   return value ? (
-    <StatusBadge size="sm" tone="neutral">
-      {value}
+    <StatusBadge size="sm" tone={dispatchStatusTone(value)}>
+      {humanizeCode(value)}
     </StatusBadge>
   ) : (
     <span className="text-ink-subtle">—</span>
@@ -75,17 +97,24 @@ export function CheckList({ checks, emptyText }: { checks: DispatchCheck[] | und
 export function DispatchPage() {
   const params = useSearchParams();
   const linked = /^\d+$/.test(params.get("dispatch") ?? "") ? Number(params.get("dispatch")) : null;
-  const [tab, setTab] = useState<Tab>(params.get("tab") === "swaps" ? "swaps" : params.get("tab") === "conflicts" ? "conflicts" : "dispatches");
+  const [tab, setTab] = useState<Tab>(params.get("tab") === "swaps" ? "swaps" : params.get("tab") === "conflicts" ? "conflicts" : params.get("tab") === "review" ? "review" : "dispatches");
   const [win, setWin] = useState<Window>("upcoming");
   const [page, setPage] = useState(1);
   const [now, setNow] = useState(() => new Date());
   const [openId, setOpenId] = useState<number | null>(linked);
+  const [journeyId, setJourneyId] = useState<number | null>(null);
+  const [filters, setFilters] = useState<DispatchFilters>(EMPTY_FILTERS);
+  const filterPickers = usePickers(tab === "dispatches");
   const [formMode, setFormMode] = useState<"create" | "edit" | null>(null);
   const createGate = useActionGate("dispatch.create");
   const canCreate = createGate.allowed;
   const [version, setVersion] = useState(0);
-  const range: { from?: string; to?: string } = win === "all" ? {} : windowAround(now, ...WINDOWS[win]);
-  const listQ = useApiQuery(tab === "dispatches" ? `dispatch:list:${win}:${range.from ?? ""}:${page}:${version}` : null, () => operationsService.listDispatches({ ...range, pageNumber: page, pageSize: PAGE_SIZE }));
+  const customRange = win === "custom" ? fleetDayRange(filters.fromDate, filters.toDate) : null;
+  const range: { from?: string; to?: string } = win === "all" ? {} : win === "custom" ? (customRange ?? {}) : windowAround(now, ...WINDOWS[win]);
+  const listQuery: DispatchListQuery = { ...range, ...filterQuery(filters), pageNumber: page, pageSize: PAGE_SIZE };
+  const rangeInvalid = win === "custom" && customRange === null;
+  const listQ = useApiQuery(tab === "dispatches" && !rangeInvalid ? `dispatch:list:${JSON.stringify(listQuery)}:${version}` : null, () => operationsService.listDispatches(listQuery));
+  const setFilter = (patch: Partial<DispatchFilters>) => (setFilters((f) => ({ ...f, ...patch })), setPage(1));
   const changed = () => setVersion((v) => v + 1);
 
   const columns: DataTableColumn<DispatchDto>[] = [
@@ -102,12 +131,18 @@ export function DispatchPage() {
     { id: "start", header: "Scheduled", cell: (d) => <span className="whitespace-nowrap tabular">{time(d.scheduledStart)}</span> },
     { id: "driver", header: "Driver", hideBelow: "md", cell: (d) => d.driverName ?? "—" },
     { id: "vehicle", header: "Vehicle", hideBelow: "lg", cell: (d) => d.deviceName ?? d.terminalNo ?? "—" },
+    { id: "shift", header: "Shift", hideBelow: "xl", cell: (d) => (typeof d.shiftId === "number" ? `#${d.shiftId}` : "—") },
     {
       id: "status",
       header: "Status",
       cell: (d) => (
         <span className="inline-flex flex-wrap items-center gap-1">
           <Status value={d.status} />
+          {d.arrivalStatus ? (
+            <StatusBadge size="sm" tone={arrivalTone(d.arrivalStatus)}>
+              Arrival {humanizeCode(d.arrivalStatus).toLowerCase()}
+            </StatusBadge>
+          ) : null}
           {d.pendingSwapRequestId !== undefined && d.pendingSwapRequestId !== null ? (
             <StatusBadge size="sm" tone="warning" icon={Repeat2}>
               Swap pending
@@ -118,11 +153,30 @@ export function DispatchPage() {
     },
   ];
 
+  // Create / edit opens the map-first journey workspace in place of the list (same APIs and validation as before).
+  if (formMode !== null) {
+    return <JourneyWorkspace key={`${formMode}:${formMode === "edit" ? openId : "new"}`} mode={formMode} dispatchId={formMode === "edit" ? openId : null} onClose={() => setFormMode(null)} onSaved={(d) => (setFormMode(null), changed(), d.id !== undefined && setOpenId(d.id))} />;
+  }
+
   return (
     <div>
       <PageHeader
         title="Dispatch"
-        description={tab === "dispatches" ? (listQ.data ? `${formatNumber(listQ.data.total)} dispatch${listQ.data.total === 1 ? "" : "es"}` : listQ.error ? "Couldn't load dispatches" : "Loading dispatches…") : tab === "conflicts" ? "Scheduling conflicts found by the server" : "Driver swap requests"}
+        description={
+          tab === "dispatches"
+            ? rangeInvalid
+              ? "Choose a valid date range"
+              : listQ.data
+                ? `${formatNumber(listQ.data.total)} dispatch${listQ.data.total === 1 ? "" : "es"}`
+                : listQ.error
+                  ? "Couldn't load dispatches"
+                  : "Loading dispatches…"
+            : tab === "conflicts"
+              ? "Scheduling conflicts found by the server"
+              : tab === "review"
+                ? "Vendor trip segments waiting for a decision"
+                : "Driver swap requests"
+        }
         actions={
           <>
             <Button variant="outline" onClick={() => (setNow(new Date()), changed())}>
@@ -147,9 +201,10 @@ export function DispatchPage() {
             { value: "dispatches", label: "Dispatches" },
             { value: "conflicts", label: "Conflicts" },
             { value: "swaps", label: "Swap requests" },
+            { value: "review", label: "Segment review" },
           ]}
         />
-        {tab !== "swaps" ? (
+        {tab === "dispatches" || tab === "conflicts" ? (
           <SegmentedControl
             label="Window"
             size="sm"
@@ -158,15 +213,42 @@ export function DispatchPage() {
             options={[
               { value: "upcoming", label: "Next 14 days" },
               { value: "recent", label: "Past 14 days" },
-              ...(tab === "dispatches" ? [{ value: "all" as const, label: "All" }] : []),
+              ...(tab === "dispatches" ? [{ value: "all" as const, label: "All" }, { value: "custom" as const, label: "Dates" }] : []),
             ]}
           />
         ) : null}
       </div>
 
       {tab === "dispatches" ? (
+        <FilterBar className="mb-3">
+          {win === "custom" ? (
+            <>
+              <label className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-muted">
+                From
+                <Input type="date" aria-label="From date (IST)" className="h-9 w-[9.5rem]" value={filters.fromDate} onChange={(e) => setFilter({ fromDate: e.target.value })} />
+              </label>
+              <label className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-muted">
+                To
+                <Input type="date" aria-label="To date (IST), inclusive" className="h-9 w-[9.5rem]" value={filters.toDate} onChange={(e) => setFilter({ toDate: e.target.value })} />
+              </label>
+            </>
+          ) : null}
+          <FilterSelect label="Status" value={filters.status || "all"} onChange={(v) => setFilter({ status: v === "all" ? "" : v })} options={[{ value: "all", label: "Any status" }, ...DISPATCH_STATUSES.map((st) => ({ value: st, label: humanizeCode(st) }))]} />
+          <FilterSelect label="Driver" className="max-w-52" value={filters.driverId || "all"} onChange={(v) => setFilter({ driverId: v === "all" ? "" : v })} options={[{ value: "all", label: "All drivers" }, ...filterPickers.drivers]} />
+          <FilterSelect label="Vehicle" className="max-w-52" value={filters.deviceId || "all"} onChange={(v) => setFilter({ deviceId: v === "all" ? "" : v })} options={[{ value: "all", label: "All vehicles" }, ...filterPickers.devices]} />
+          <Input aria-label="Shift id" placeholder="Shift #" inputMode="numeric" className="h-9 w-24" value={filters.shiftId} onChange={(e) => setFilter({ shiftId: e.target.value.replace(/[^\d]/g, "") })} />
+          {JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS) ? (
+            <Button variant="ghost" size="sm" onClick={() => (setFilters(EMPTY_FILTERS), setPage(1))}>
+              Clear filters
+            </Button>
+          ) : null}
+        </FilterBar>
+      ) : null}
+      {tab === "dispatches" ? (
         <Panel className="overflow-hidden">
-          {listQ.error ? (
+          {rangeInvalid ? (
+            <EmptyState icon={CalendarClock} title="Choose a date range" description="Pick a From and/or To date (IST calendar days); To must not be before From." />
+          ) : listQ.error ? (
             <ApiErrorState error={listQ.error} onRetry={listQ.refetch} />
           ) : !listQ.data ? (
             <LoadingSkeleton variant="table" rows={8} />
@@ -187,13 +269,15 @@ export function DispatchPage() {
           )}
         </Panel>
       ) : tab === "conflicts" ? (
-        <ConflictsPanel range={win === "all" ? windowAround(now, ...WINDOWS.upcoming) : (range as { from: string; to: string })} version={version} onOpen={setOpenId} />
+        <ConflictsPanel range={win === "all" || win === "custom" ? windowAround(now, ...WINDOWS.upcoming) : (range as { from: string; to: string })} version={version} onOpen={setOpenId} />
+      ) : tab === "review" ? (
+        <SegmentReviewPanel version={version} onChanged={changed} onOpenJourney={setJourneyId} />
       ) : (
         <SwapsPanel version={version} onChanged={changed} />
       )}
 
-      <DispatchDrawer id={openId} version={version} onClose={() => setOpenId(null)} onEdit={() => setFormMode("edit")} onChanged={changed} />
-      <DispatchFormPanel mode={formMode} dispatchId={formMode === "edit" ? openId : null} onClose={() => setFormMode(null)} onSaved={(d) => (setFormMode(null), changed(), d.id !== undefined && setOpenId(d.id))} />
+      <DispatchDrawer id={openId} version={version} onClose={() => setOpenId(null)} onEdit={() => setFormMode("edit")} onChanged={changed} onJourney={setJourneyId} />
+      <JourneyPanel dispatchId={journeyId} mode="fleet" onClose={() => setJourneyId(null)} onChanged={changed} refreshKey={version} />
     </div>
   );
 }
@@ -320,7 +404,7 @@ function SwapsPanel({ version, onChanged }: { version: number; onChanged: () => 
 
 type Pending = { kind: "cancel" } | { kind: "swap" };
 
-function DispatchDrawer({ id, version, onClose, onEdit, onChanged }: { id: number | null; version: number; onClose: () => void; onEdit: () => void; onChanged: () => void }) {
+function DispatchDrawer({ id, version, onClose, onEdit, onChanged, onJourney }: { id: number | null; version: number; onClose: () => void; onEdit: () => void; onChanged: () => void; onJourney: (id: number) => void }) {
   const detailQ = useApiQuery(id !== null ? `dispatch:detail:${id}:${version}` : null, () => operationsService.getDispatch(id!));
   const verifyQ = useApiQuery(id !== null ? `dispatch:verify:${id}:${version}` : null, () => operationsService.verification(id!));
   const [pending, setPending] = useState<Pending | null>(null);
@@ -362,9 +446,16 @@ function DispatchDrawer({ id, version, onClose, onEdit, onChanged }: { id: numbe
         title={d?.title ?? (id !== null ? `Dispatch ${id}` : "")}
         description={d ? `${time(d.scheduledStart)} → ${time(d.scheduledEnd)}` : undefined}
         footer={
-          d && canUpdate ? (
+          d ? (
             <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="outline" className="text-danger" onClick={() => setPending({ kind: "cancel" })}>
+              {id !== null ? (
+                <Button variant="outline" onClick={() => onJourney(id)}>
+                  <RouteIcon /> Journey
+                </Button>
+              ) : null}
+              {canUpdate ? (
+                <>
+              <Button variant="outline" className="text-danger" onClick={() => setPending({ kind: "cancel" })} disabled={d.status === "IN_PROGRESS" || d.status === "COMPLETED" || d.status === "CANCELLED"} title={d.status === "IN_PROGRESS" || d.status === "COMPLETED" || d.status === "CANCELLED" ? `A ${humanizeCode(d.status).toLowerCase()} dispatch can't be cancelled` : undefined}>
                 <CircleX /> Cancel dispatch
               </Button>
               {swapState?.kind === "eligible" ? (
@@ -376,9 +467,11 @@ function DispatchDrawer({ id, version, onClose, onEdit, onChanged }: { id: numbe
                   <Repeat2 /> Request swap
                 </Button>
               ) : null}
-              <Button onClick={onEdit}>
+              <Button onClick={onEdit} disabled={d.status === "IN_PROGRESS" || d.status === "COMPLETED" || d.status === "CANCELLED"} title={d.status === "IN_PROGRESS" || d.status === "COMPLETED" || d.status === "CANCELLED" ? `A ${humanizeCode(d.status).toLowerCase()} dispatch can't be edited` : undefined}>
                 <Pencil /> Edit
               </Button>
+                </>
+              ) : null}
             </div>
           ) : undefined
         }
@@ -407,7 +500,44 @@ function DispatchDrawer({ id, version, onClose, onEdit, onChanged }: { id: numbe
               </DetailRow>
               <DetailRow label="Driver">{d.driverName ?? "—"}</DetailRow>
               <DetailRow label="Vehicle">{d.deviceName ?? d.terminalNo ?? "—"}</DetailRow>
-              <DetailRow label="Route">{[d.origin, d.destination].filter(Boolean).join(" → ") || "—"}</DetailRow>
+              <DetailRow label="Route">
+                {[d.origin, d.destination].filter(Boolean).join(" → ") || "—"}
+                {(d.waypoints ?? []).length ? <span className="block text-xs text-ink-muted">via {(d.waypoints ?? []).map((w, i) => w.address || `waypoint ${i + 1}`).join(" · ")}</span> : null}
+              </DetailRow>
+              {typeof d.estimatedDistanceM === "number" || typeof d.estimatedDurationS === "number" ? (
+                <DetailRow label="Planned">
+                  <span className="inline-flex items-center gap-1">
+                    <Navigation className="size-3.5 text-ink-subtle" aria-hidden /> {formatMeters(d.estimatedDistanceM)}
+                    {typeof d.estimatedDurationS === "number" ? ` · ${formatSeconds(d.estimatedDurationS)}` : ""}
+                  </span>
+                </DetailRow>
+              ) : null}
+              <DetailRow label="GPS · arrival">
+                <span className="inline-flex flex-wrap items-center gap-1">
+                  {d.gpsStatus ? (
+                    <StatusBadge size="sm" tone={gpsTone(d.gpsStatus)}>
+                      {humanizeCode(d.gpsStatus)}
+                    </StatusBadge>
+                  ) : (
+                    "—"
+                  )}
+                  {d.arrivalStatus ? (
+                    <StatusBadge size="sm" tone={arrivalTone(d.arrivalStatus)}>
+                      Arrival {humanizeCode(d.arrivalStatus).toLowerCase()}
+                    </StatusBadge>
+                  ) : null}
+                </span>
+                {d.arrivalDetectedAt ? <span className="block text-xs text-ink-muted">Detected {time(d.arrivalDetectedAt)}{d.arrivalRespondedAt ? ` · answered ${time(d.arrivalRespondedAt)}` : ""}</span> : null}
+              </DetailRow>
+              <DetailRow label="Start (driver · GPS)">
+                {time(d.driverStartedAt)} · {time(d.systemStartedAt)}
+                {d.startMethod ? <span className="text-xs text-ink-muted"> · {humanizeCode(d.startMethod).toLowerCase()}</span> : null}
+              </DetailRow>
+              <DetailRow label="Completion (driver · GPS)">
+                {time(d.driverCompletedAt)} · {time(d.systemCompletedAt)}
+                {d.completionMethod ? <span className="text-xs text-ink-muted"> · {humanizeCode(d.completionMethod).toLowerCase()}</span> : null}
+              </DetailRow>
+              {typeof d.shiftId === "number" ? <DetailRow label="Shift">#{d.shiftId}</DetailRow> : null}
               <DetailRow label="Reporting time">{time(d.reportingTime)}</DetailRow>
               {d.instructions ? <DetailRow label="Instructions">{d.instructions}</DetailRow> : null}
               {d.routeNotes ? <DetailRow label="Route notes">{d.routeNotes}</DetailRow> : null}
@@ -468,183 +598,5 @@ function DispatchDrawer({ id, version, onClose, onEdit, onChanged }: { id: numbe
         </div>
       </ConfirmDialog>
     </>
-  );
-}
-
-// ── Create / edit ───────────────────────────────────────────────────────────
-
-const FIELDS: DispatchField[] = ["deviceId", "driverId", "title", "origin", "destination", "routeNotes", "instructions", "reportingTime", "scheduledStart", "scheduledEnd"];
-
-function PickerField({ id, label, value, options, onChange, error, placeholder }: { id: string; label: string; value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; error?: string; placeholder: string }) {
-  return (
-    <FormField id={id} label={label} error={error} required>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger id={id} className="w-full" aria-invalid={error ? true : undefined}>
-          <SelectValue placeholder={placeholder} />
-        </SelectTrigger>
-        <SelectContent className="max-h-72">
-          {options.map((o) => (
-            <SelectItem key={o.value} value={o.value}>
-              {o.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </FormField>
-  );
-}
-
-function DispatchFormPanel({ mode, dispatchId, onClose, onSaved }: { mode: "create" | "edit" | null; dispatchId: number | null; onClose: () => void; onSaved: (d: DispatchDto) => void }) {
-  const detailQ = useApiQuery(mode === "edit" && dispatchId !== null ? `dispatch:form:${dispatchId}` : null, () => operationsService.getDispatch(dispatchId!));
-  const pickers = usePickers(mode !== null);
-  const base = useMemo(() => (mode === "edit" ? (detailQ.data ? dispatchFormFrom(detailQ.data) : null) : EMPTY_DISPATCH_FORM), [mode, detailQ.data]);
-  const [draft, setDraft] = useState<DispatchForm | null>(null);
-  const form = draft ?? base;
-  const [errors, setErrors] = useState<Errors<DispatchField>>({});
-  const [failure, setFailure] = useState<string | null>(null);
-  const [check, setCheck] = useState<{ form: DispatchForm; result: DispatchCheckResult } | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const checkedCurrent = check !== null && form !== null && JSON.stringify(check.form) === JSON.stringify(form);
-
-  function close() {
-    setDraft(null);
-    setErrors({});
-    setFailure(null);
-    setCheck(null);
-    onClose();
-  }
-
-  const edit = (patch: Partial<DispatchForm>) => form && setDraft({ ...form, ...patch });
-
-  function fieldErrorsFrom(err: unknown) {
-    const map = isApiError(err) ? err.fieldErrorMap() : {};
-    const known: Errors<DispatchField> = {};
-    for (const f of FIELDS) if (map[f]) known[f] = map[f];
-    setErrors(known);
-    setFailure(Object.keys(known).length > 0 ? null : describeApiError(err));
-  }
-
-  /** POST /dispatches/check — validates the draft on the server; creates nothing. */
-  async function runCheck(e?: React.FormEvent) {
-    e?.preventDefault();
-    if (!form || checking) return;
-    const found = validateDispatchForm(form);
-    setErrors(found);
-    setFailure(null);
-    if (Object.keys(found).length > 0) return;
-    setChecking(true);
-    try {
-      setCheck({ form, result: await operationsService.checkDispatch(dispatchRequestBody(form)) });
-    } catch (err) {
-      fieldErrorsFrom(err);
-    } finally {
-      setChecking(false);
-    }
-  }
-
-  async function save() {
-    if (!form || !mode) return;
-    try {
-      const body = dispatchRequestBody(form);
-      const saved = mode === "create" ? await operationsService.createDispatch(body) : await operationsService.updateDispatch(dispatchId!, body);
-      toast.success(mode === "create" ? "Dispatch created" : "Dispatch updated", { description: saved.status ? `Server status: ${saved.status}` : undefined });
-      setDraft(null);
-      setCheck(null);
-      onSaved(saved);
-    } catch (err) {
-      fieldErrorsFrom(err);
-      throw err;
-    }
-  }
-
-  const text = (f: "title" | "origin" | "destination", label: string) =>
-    form ? (
-      <FormField id={`dpf-${f}`} label={label} error={errors[f]} required={f === "title"}>
-        <Input {...fieldA11y(`dpf-${f}`, errors[f])} maxLength={DISPATCH_MAX[f]} value={form[f]} onChange={(e) => edit({ [f]: e.target.value })} />
-      </FormField>
-    ) : null;
-  const when = (f: "scheduledStart" | "scheduledEnd" | "reportingTime", label: string) =>
-    form ? (
-      <FormField id={`dpf-${f}`} label={label} error={errors[f]} required={f !== "reportingTime"}>
-        <Input {...fieldA11y(`dpf-${f}`, errors[f])} type="datetime-local" value={form[f]} onChange={(e) => edit({ [f]: e.target.value })} />
-      </FormField>
-    ) : null;
-  const long = (f: "routeNotes" | "instructions", label: string) =>
-    form ? (
-      <FormField id={`dpf-${f}`} label={label} error={errors[f]}>
-        <Textarea {...fieldA11y(`dpf-${f}`, errors[f])} rows={2} maxLength={DISPATCH_MAX[f]} value={form[f]} onChange={(e) => edit({ [f]: e.target.value })} />
-      </FormField>
-    ) : null;
-
-  return (
-    <SlideOverPanel
-      open={mode !== null}
-      onOpenChange={(o) => !o && close()}
-      title={mode === "create" ? "New dispatch" : "Edit dispatch"}
-      description="Times are in fleet time (IST)"
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={close}>
-            Close
-          </Button>
-          <Button variant="outline" type="submit" form="dispatch-form" disabled={!form || checking}>
-            {checking ? <Loader2 className="animate-spin" /> : <CalendarClock />} Check conflicts
-          </Button>
-          <Button onClick={() => setConfirming(true)} disabled={!form || !checkedCurrent}>
-            {mode === "create" ? "Create dispatch" : "Save changes"}
-          </Button>
-        </div>
-      }
-    >
-      {mode === "edit" && detailQ.error && !detailQ.data ? (
-        <ApiErrorState error={detailQ.error} onRetry={detailQ.refetch} />
-      ) : !form ? (
-        <LoadingSkeleton variant="list" rows={6} />
-      ) : (
-        <form id="dispatch-form" className="space-y-3" onSubmit={runCheck} noValidate>
-          {pickers.error ? <p className="text-xs text-danger">Couldn&apos;t load drivers or vehicles: {describeApiError(pickers.error)}</p> : null}
-          {text("title", "Title")}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <PickerField id="dpf-driverId" label="Driver" value={form.driverId} options={pickers.drivers} onChange={(v) => edit({ driverId: v })} error={errors.driverId} placeholder={pickers.loading ? "Loading…" : "Choose a driver"} />
-            <PickerField id="dpf-deviceId" label="Vehicle" value={form.deviceId} options={pickers.devices} onChange={(v) => edit({ deviceId: v })} error={errors.deviceId} placeholder={pickers.loading ? "Loading…" : "Choose a vehicle"} />
-          </div>
-          {pickers.driversTruncated ? <p className="text-xs text-ink-muted">Showing the first 100 active drivers.</p> : null}
-          <div className="grid gap-3 sm:grid-cols-2">
-            {when("scheduledStart", "Scheduled start")}
-            {when("scheduledEnd", "Scheduled end")}
-            {when("reportingTime", "Reporting time")}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {text("origin", "Origin")}
-            {text("destination", "Destination")}
-          </div>
-          {long("instructions", "Instructions")}
-          {long("routeNotes", "Route notes")}
-          {failure ? (
-            <p className="text-[13px] text-danger" role="alert">
-              {failure}
-            </p>
-          ) : null}
-          <div className={cn("rounded-inner border p-3", checkedCurrent ? (check.result.ok ? "border-success/30 bg-success-soft/50" : "border-warning/30 bg-warning-soft/50") : "border-dashed border-line")}>
-            {checkedCurrent ? (
-              <>
-                <p className="mb-2 text-[13px] font-semibold">{check.result.ok ? "No conflicts found" : "The server reported conflicts"}</p>
-                <CheckList checks={check.result.conflicts} emptyText="No details returned." />
-              </>
-            ) : null}
-          </div>
-        </form>
-      )}
-      <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        tone="default"
-        title={mode === "create" ? "Create this dispatch?" : "Save changes to this dispatch?"}
-        description={checkedCurrent && !check.result.ok ? "The server reported conflicts for this draft. It may reject the request." : "The dispatch is saved on the server and the driver may be notified."}
-        confirmLabel={mode === "create" ? "Create" : "Save"}
-        onConfirm={save}
-      />
-    </SlideOverPanel>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { alertIstRelative, formatAlertIstTime } from "@/features/drive-vision/utils/alert-ist-time";
+import { alertRelative, formatAlertTimestamp } from "@/features/drive-vision/utils/alert-ist-time";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { CheckCheck, CircleSlash, FileVideo, MessageSquarePlus, RotateCcw, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,6 @@ import { RESOLVE_OUTCOMES, type AlarmTypeDto, type AlertDetailDto, type AlertRow
 import { useApiQuery } from "@/features/drive-vision/hooks/use-api-query";
 import { usePolledQuery } from "@/features/drive-vision/hooks/use-polled-query";
 import { canAccessScreen } from "@/features/drive-vision/access/access-policy";
-import { formatLocalDateTime } from "@/features/drive-vision/utils/format";
 import { DataTable, type DataTableColumn } from "../shared/data-table";
 import { LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState } from "../shared/api-states";
@@ -21,13 +20,14 @@ import { DetailRow, SlideOverPanel } from "../shared/slide-over-panel";
 import { ConfirmDialog } from "../shared/confirm-dialog";
 import { FormField } from "../shared/form-field";
 import { SearchInput } from "../shared/filter-bar";
+import { SeverityBadge } from "../shared/severity-badge";
 import { StatusBadge } from "../shared/status-badge";
 import { toast } from "../shared/toast-provider";
 import { useAccess, useCan } from "@/features/drive-vision/access/use-access";
 import { safeHttpUrl } from "../reports/reports-model";
 import { EvidenceViewer } from "./evidence-viewer";
 import { availabilityLabel, evidenceFromRow, type EvidenceItem } from "./evidence-model";
-import { ALARM_PAGE_SIZE, alarmLabel, deviceLabel, incidentQuery, severityLabel, type AlertKindParam, type AlertsTab, type AlertsView } from "./alerts-model";
+import { ALARM_PAGE_SIZE, alarmLabel, deviceLabel, incidentQuery, type AlertKindParam, type AlertsTab, type AlertsView } from "./alerts-model";
 
 const SEARCH_DEBOUNCE_MS = 350;
 const KIND_TAB: Record<AlertKindParam, AlertsTab> = { AI: "ai", ROUTINE: "routine" };
@@ -74,7 +74,7 @@ export function IncidentsList({
     return () => clearTimeout(timer);
   }, [searchInput, keyword, onPage]);
 
-  const filters = JSON.stringify([view.range, view.deviceId, view.typeId, openOnly, keyword]);
+  const filters = JSON.stringify([view.range, view.deviceId, view.typeId, view.severities ?? [], openOnly, keyword]);
   const listQ = usePolledQuery(canRead ? `alerts:live:${alertKind ?? "all"}:${filters}:${view.page}` : null, (signal) => alertService.listAlerts(incidentQuery(view, new Date(), { openOnly, keyword, kind: alertKind }), signal));
   const otherKind: AlertKindParam | null = alertKind ? (alertKind === "AI" ? "ROUTINE" : "AI") : null;
   const otherQ = usePolledQuery(canRead && otherKind ? `alerts:live-count:${otherKind}:${filters}` : null, (signal) => alertService.listAlerts({ ...incidentQuery(view, new Date(), { openOnly, keyword, kind: otherKind! }), pageNumber: 1, pageSize: 1 }, signal));
@@ -140,15 +140,15 @@ export function IncidentsList({
       cell: (a) =>
         a.alarmTime ? (
           <div>
-            <p className="whitespace-nowrap tabular">{formatAlertIstTime(a.alarmTime)}</p>
-            <p className="text-xs text-ink-muted">{alertIstRelative(a.alarmTime, shownAt)}</p>
+            <p className="whitespace-nowrap tabular">{formatAlertTimestamp(a.alarmTime)}</p>
+            <p className="text-xs text-ink-muted">{alertRelative(a.alarmTime, shownAt)}</p>
           </div>
         ) : (
           "—"
         ),
     },
     { id: "assignee", header: "Assignee", hideBelow: "lg", cell: (a) => a.assigneeName ?? <span className="text-ink-subtle">—</span> },
-    { id: "severity", header: "Severity", cell: (a) => <SeverityBadge severity={a.severity} /> },
+    { id: "severity", header: "Severity", cell: (a) => <SeverityBadge severityName={a.severityName} severity={a.severity} /> },
     { id: "status", header: "Status", cell: (a) => <HandlingBadge alert={a} /> },
   ];
 
@@ -162,7 +162,7 @@ export function IncidentsList({
       </div>
       {listQ.stale ? (
         <p className="mx-4 mt-3 rounded-lg bg-warning-soft px-3 py-1.5 text-xs text-warning" role="status" data-testid="alerts-stale">
-          Couldn&apos;t refresh. Showing the last update{listQ.updatedAt ? ` from ${formatLocalDateTime(new Date(listQ.updatedAt))}` : ""}; trying again.
+          Couldn&apos;t refresh. Showing the last update{listQ.updatedAt ? ` from ${formatAlertTimestamp(new Date(listQ.updatedAt).toISOString())}` : ""}; trying again.
         </p>
       ) : null}
       {listQ.error && !listQ.data ? (
@@ -187,15 +187,6 @@ export function IncidentsList({
       )}
       <AlertWorkflowDrawer id={view.alarmId} typeById={typeById} onClose={() => onOpen(null)} onChanged={refetch} />
     </>
-  );
-}
-
-function SeverityBadge({ severity }: { severity: number | null | undefined }) {
-  if (typeof severity !== "number") return <span className="text-ink-subtle">—</span>;
-  return (
-    <StatusBadge size="sm" tone={severity === 1 ? "serious" : severity === 2 ? "warning" : "neutral"}>
-      {severityLabel(severity)}
-    </StatusBadge>
   );
 }
 
@@ -270,7 +261,7 @@ export function AlertWorkflowDrawer({ id, typeById, onClose, onChanged }: { id: 
         open={id !== null}
         onOpenChange={(o) => !o && (onClose(), setUpdated(null))}
         title={alert ? alarmLabel(alert, typeById) : id !== null ? `Alert ${id}` : ""}
-        description={alert ? `${deviceLabel(alert)}${alert.alarmTime ? ` · ${formatAlertIstTime(alert.alarmTime)}` : ""}` : undefined}
+        description={alert ? `${deviceLabel(alert)}${alert.alarmTime ? ` · ${formatAlertTimestamp(alert.alarmTime)}` : ""}` : undefined}
         footer={
           alert && canHandle ? (
             <div className="flex flex-wrap justify-end gap-2">
@@ -304,7 +295,7 @@ export function AlertWorkflowDrawer({ id, typeById, onClose, onChanged }: { id: 
                 <HandlingBadge alert={alert} />
               </DetailRow>
               <DetailRow label="Severity">
-                <SeverityBadge severity={alert.severity} />
+                <SeverityBadge severityName={alert.severityName} severity={alert.severity} size="md" />
               </DetailRow>
               <DetailRow label="Kind">{alert.kind ?? "—"}</DetailRow>
               <DetailRow label="Device">{deviceLabel(alert)}</DetailRow>
@@ -313,14 +304,15 @@ export function AlertWorkflowDrawer({ id, typeById, onClose, onChanged }: { id: 
                   <span className="font-mono text-xs">{alert.terminalNo}</span>
                 </DetailRow>
               ) : null}
-              <DetailRow label="Alarm time">{alert.alarmTime ? formatAlertIstTime(alert.alarmTime) : "—"}</DetailRow>
+              <DetailRow label="Alarm time">{alert.alarmTime ? formatAlertTimestamp(alert.alarmTime) : "—"}</DetailRow>
               <DetailRow label="Driver (server)">
                 <span title="As reported by the server for this alert. The app never derives an alarm's driver from the vehicle's current assignment.">{alert.driverName ?? "—"}</span>
               </DetailRow>
               <DetailRow label="Assignee">{alert.assigneeName ?? "—"}</DetailRow>
               <DetailRow label="Speed">{typeof alert.speedKmh === "number" ? `${alert.speedKmh} km/h` : "—"}</DetailRow>
               <DetailRow label="Location">{alert.address ?? (typeof alert.lat === "number" && typeof alert.lon === "number" ? `${alert.lat.toFixed(5)}, ${alert.lon.toFixed(5)}` : "—")}</DetailRow>
-              <DetailRow label="Handled">{alert.handledAt ? formatLocalDateTime(alert.handledAt) : "—"}</DetailRow>
+              {alert.endedAt ? <DetailRow label="Ended at">{formatAlertTimestamp(alert.endedAt)}</DetailRow> : null}
+              <DetailRow label="Handled">{formatAlertTimestamp(alert.handledAt)}</DetailRow>
             </dl>
 
             <section aria-labelledby="inc-evidence">
@@ -386,7 +378,7 @@ export function AlertWorkflowDrawer({ id, typeById, onClose, onChanged }: { id: 
                         <span className="font-mono text-[11px] font-semibold">{a.actionType ?? "ACTION"}</span>
                         <span className="text-ink-muted">{a.automatic ? "automatic" : (a.actorName ?? (a.actorUserId !== undefined ? `User ${a.actorUserId}` : ""))}</span>
                         {a.assigneeName ? <span className="text-ink-muted">→ {a.assigneeName}</span> : null}
-                        <span className="ml-auto text-xs text-ink-subtle tabular">{a.createdAt ? formatLocalDateTime(a.createdAt) : ""}</span>
+                        <span className="ml-auto text-xs text-ink-subtle tabular">{a.createdAt ? formatAlertTimestamp(a.createdAt) : ""}</span>
                       </p>
                       {a.note ? <p className="mt-0.5 text-ink-muted">{a.note}</p> : null}
                     </li>

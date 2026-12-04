@@ -28,7 +28,7 @@ export interface RouteGeometry {
 export function routeGeometry(route: RouteDto | undefined): RouteGeometry {
   const raw = route?.points ?? [];
   const valid = raw
-    .map((p, i) => ({ p, i, t: p.deviceTime ? new Date(p.deviceTime).getTime() : NaN, c: checkPosition(p) }))
+    .map((p, i) => ({ p, i, t: (p.deviceTime ?? p.time) ? new Date((p.deviceTime ?? p.time) as string).getTime() : NaN, c: checkPosition(p) }))
     .filter((x) => x.c.ok);
   if (valid.every((x) => !Number.isNaN(x.t))) valid.sort((a, b) => a.t - b.t || a.i - b.i);
   const line = valid.map((x) => (x.c.ok ? { lat: x.c.lat, lon: x.c.lon } : null)).filter((x): x is LatLonPoint => x !== null);

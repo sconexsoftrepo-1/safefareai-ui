@@ -16,6 +16,7 @@ import { describeApiError, isApiError } from "@/features/drive-vision/api/errors
 import type { AssignmentDto, DriverDto, DriverRow } from "@/features/drive-vision/api/types";
 import { useApiQuery } from "@/features/drive-vision/hooks/use-api-query";
 import { formatDate, formatDateTime, formatKm, formatNumber, initials } from "@/features/drive-vision/utils/format";
+import { SeverityBadge } from "../shared/severity-badge";
 import { PageHeader } from "../shared/page-header";
 import { Panel } from "../shared/panel";
 import { DataTable, type DataTableColumn } from "../shared/data-table";
@@ -28,7 +29,7 @@ import { FormField, fieldA11y } from "../shared/form-field";
 import { StatusBadge } from "../shared/status-badge";
 import { toast } from "../shared/toast-provider";
 import { useAccess, useActionGate, useCan } from "@/features/drive-vision/access/use-access";
-import { canViewWidget, dataScope } from "@/features/drive-vision/access/access-policy";
+import { canViewWidget, dataScope, vehicleDetailHref } from "@/features/drive-vision/access/access-policy";
 import { TenantRequiredButton } from "../shared/tenant-required";
 import type { Errors } from "../settings/settings-model";
 import {
@@ -411,7 +412,7 @@ function DriverDrawer({ id, onClose, onEdit, onChanged, onDeleted }: { id: numbe
               <DetailRow label="Current vehicle">
                 {driver.currentAssignment ? (
                   driver.currentAssignment.deviceId !== undefined ? (
-                    <Link className="font-medium text-brand-deep hover:underline" href={`/drive-vision/vehicles/${driver.currentAssignment.deviceId}`}>
+                    <Link className="font-medium text-brand-deep hover:underline" href={vehicleDetailHref(driver.currentAssignment.deviceId)}>
                       {vehicleOf(driver.currentAssignment)}
                     </Link>
                   ) : (
@@ -468,7 +469,8 @@ function DriverDrawer({ id, onClose, onEdit, onChanged, onDeleted }: { id: numbe
                 <ul className="mt-2 divide-y divide-line text-[13px]">
                   {eventsQ.data.items.map((e) => (
                     <li key={e.id} className="flex items-center justify-between gap-2 py-1.5">
-                      <span className="min-w-0 truncate">{e.alarmName ?? `Alarm type ${e.alarmTypeId ?? "?"}`}</span>
+                      <span className="min-w-0 flex-1 truncate">{e.alarmName ?? `Alarm type ${e.alarmTypeId ?? "?"}`}</span>
+                      <SeverityBadge severityName={e.severityName} severity={e.severity} unknown="hide" />
                       <span className="shrink-0 text-xs text-ink-muted tabular">{e.alarmTime ? formatDateTime(e.alarmTime) : "—"}</span>
                     </li>
                   ))}

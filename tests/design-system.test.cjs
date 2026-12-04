@@ -97,10 +97,12 @@ test("top tenants: a tenant without a count is left out, never shown as 0", () =
 
 test("alert chips follow the app's severity scale, and unknown levels stay neutral", () => {
   assert.match(m.alertChip(1), /danger/);
-  assert.match(m.alertChip(2), /warning/);
+  assert.match(m.alertChip(2), /serious/, "moderate is orange");
   assert.match(m.alertChip(3), /powder/);
-  assert.match(m.alertChip(4), /powder/);
-  for (const v of [undefined, 0, 5]) assert.match(m.alertChip(v), /surface-sunken/, String(v));
+  assert.match(m.alertChip(4), /surface-sunken/, "notice is neutral grey");
+  for (const v of [undefined, null, 0, 5]) assert.match(m.alertChip(v), /surface-sunken/, String(v));
+  assert.match(m.alertChip(3, "CRITICAL"), /danger/, "backend severityName wins over the number");
+  assert.match(m.alertChip(1, null), /surface-sunken/, "explicit null name = unclassified, never critical");
 });
 
 test("Platform Overview shows no invented trend, and its KPIs are the server's figures", () => {

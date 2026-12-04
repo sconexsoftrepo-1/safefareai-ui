@@ -489,11 +489,11 @@ async function openBell() {
 }
 const tabLabels = () => $$("[role=tab][data-tab]").map((b) => b.getAttribute("data-tab"));
 
-test("MU bell: Maintenance tab sits between Alarm and All for a Fleet Owner; its alerts load from the aggregated feed", async () => {
+test("MU bell: Maintenance tab sits between Alarms and All for a Fleet Owner; its alerts load from the aggregated feed", async () => {
   currentAccess = accessFor({ ...FLEET_OWNER, permissions: [...FLEET_OWNER.permissions, "vehicle.read"] });
   feedHandlers();
   await openBell();
-  same(tabLabels(), ["AI Events", "Alarm", "Maintenance", "All"]);
+  same(tabLabels(), ["AI Events", "Alarms", "Maintenance", "All"]);
   assert.ok(text().includes("Fatigue detected"), "AI Events still opens first when it has unread items");
   assert.equal(maintenanceRequests().length, 0, "nothing fetched until maintenance rows are shown");
   await click($('[data-tab="Maintenance"]'));
@@ -565,7 +565,7 @@ test("MU bell: no Maintenance tab for a driver or a viewer; Admin without a tena
   for (const raw of [IDENTITIES.viewer, IDENTITIES.dispatcher, IDENTITIES.tenantAdmin]) {
     currentAccess = accessFor(raw);
     await openBell();
-    same(tabLabels(), ["AI Events", "Alarm", "All"], raw.roleCode);
+    same(tabLabels(), ["AI Events", "Alarms", "All"], raw.roleCode);
     await reset();
   }
   currentAccess = accessFor(IDENTITIES.platformAdmin);
@@ -626,8 +626,8 @@ test("MU vehicles: a link to a vehicle outside the tenant says so; drivers' and 
   assert.equal(maintenanceRequests().length, 0);
 });
 
-test("MU regression: existing notification behaviour is kept (poll tabs, See more, Unread only, Open Alerts & Events)", () => {
+test("MU regression: existing notification behaviour is kept (poll tabs, Unread only, Open Alerts & Events)", () => {
   const nc = read("components/drive-vision/app-shell/notification-center.tsx");
-  for (const s of ['label="AI Events"', 'label="Alarm"', 'label="All"', "notification-see-more", "Unread only", "Open Alerts &amp; Events", "alertService.markAllRead", "usePolledQuery(\"notifications:poll\""]) assert.ok(nc.includes(s), s);
-  assert.ok(nc.indexOf('label="Alarm"') < nc.indexOf('label="Maintenance"') && nc.indexOf('label="Maintenance"') < nc.indexOf('label="All"'));
+  for (const s of ['label="AI Events"', 'label="Alarms"', 'label="All"', "Unread only", "Open Alerts &amp; Events", "alertService.markAllRead", "usePolledQuery(\"notifications:poll\""]) assert.ok(nc.includes(s), s);
+  assert.ok(nc.indexOf('label="Alarms"') < nc.indexOf('label="Maintenance"') && nc.indexOf('label="Maintenance"') < nc.indexOf('label="All"'));
 });

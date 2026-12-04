@@ -1,0 +1,108 @@
+/*
+ * Motion for the public website: entrances and the vehicle showcase. Plain hover effects are Tailwind utilities
+ * (`motion-safe:` and `hover:`) on the elements themselves.
+ * - Everything here is inside prefers-reduced-motion: no-preference, so reduced motion gets the still page.
+ * - Only transform and opacity change. Nothing loops.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  /* ── Entrances ──────────────────────────────────────────────────────────────
+     Content is visible by default. reveal-observer.ts marks below-the-fold blocks "pending" (hidden) and then "in", so
+     without JavaScript, or without IntersectionObserver, nothing is ever hidden. */
+  .site-root [data-reveal="pending"],
+  .site-root [data-reveal-group="pending"] > * {
+    opacity: 0;
+  }
+  .site-root [data-reveal="in"],
+  .site-root [data-reveal-group="in"] > *,
+  .site-enter {
+    animation: site-rise 560ms var(--ease-dv) backwards;
+  }
+  .site-enter-late {
+    animation-delay: 90ms;
+  }
+  .site-root [data-reveal-group="in"] > :nth-child(2) {
+    animation-delay: 70ms;
+  }
+  .site-root [data-reveal-group="in"] > :nth-child(3) {
+    animation-delay: 140ms;
+  }
+  .site-root [data-reveal-group="in"] > :nth-child(4) {
+    animation-delay: 210ms;
+  }
+  .site-root [data-reveal-group="in"] > :nth-child(n + 5) {
+    animation-delay: 280ms;
+  }
+
+  /* ── Vehicle showcase ───────────────────────────────────────────────────────
+     .site-vehicle is the still hit area; only its children move, so a turning vehicle never drops its own hover. */
+  .site-vehicle {
+    perspective: 1200px;
+  }
+  .site-vehicle-body,
+  .site-vehicle-turn {
+    transform-style: preserve-3d;
+  }
+  .site-vehicle-body {
+    transition: transform 500ms var(--ease-dv);
+  }
+  .site-vehicle::before {
+    content: "";
+    position: absolute;
+    inset: auto 4% -3%;
+    height: 22%;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgb(7 18 36 / 0.5), transparent);
+    opacity: 0;
+    transition: opacity 500ms var(--ease-dv);
+  }
+  .site-vehicle:focus-visible::before {
+    opacity: 1;
+  }
+  .site-vehicle[data-kind="bus"]:focus-visible .site-vehicle-body {
+    transform: scale(1.03);
+  }
+  .site-vehicle[data-kind="cab"]:focus-visible .site-vehicle-body {
+    transform: translateY(-6px) rotateY(-11deg) rotateX(2deg) scale(1.04);
+  }
+  .site-vehicle[data-kind="van"]:focus-visible .site-vehicle-body {
+    transform: translateY(-6px) rotateY(12deg) rotateZ(-0.6deg) scale(1.04);
+  }
+  @media (hover: hover) {
+    .site-vehicle:hover::before {
+      opacity: 1;
+    }
+    .site-vehicle[data-kind="bus"]:hover .site-vehicle-body {
+      transform: scale(1.03);
+    }
+    .site-vehicle[data-kind="cab"]:hover .site-vehicle-body {
+      transform: translateY(-6px) rotateY(-11deg) rotateX(2deg) scale(1.04);
+    }
+    .site-vehicle[data-kind="van"]:hover .site-vehicle-body {
+      transform: translateY(-6px) rotateY(12deg) rotateZ(-0.6deg) scale(1.04);
+    }
+  }
+  /* One turn per entry: vehicle-motion.tsx adds data-turning and removes it when the animation ends. */
+  .site-vehicle-turn[data-turning] {
+    animation: site-turn 1100ms cubic-bezier(0.45, 0.05, 0.25, 1);
+  }
+}
+
+@keyframes site-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+@keyframes site-turn {
+  to {
+    transform: rotateY(360deg);
+  }
+}
+
+@media print {
+  .site-root [data-reveal],
+  .site-root [data-reveal-group] > * {
+    opacity: 1 !important;
+  }
+}

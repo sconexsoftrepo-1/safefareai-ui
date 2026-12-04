@@ -1,6 +1,6 @@
 "use client";
 
-import { alertIstIso, alertIstRelative, formatAlertIstTime } from "@/features/drive-vision/utils/alert-ist-time";
+import { alertIso, alertRelative, formatAlertTimestamp } from "@/features/drive-vision/utils/alert-ist-time";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowUpRight, Bell, Building2, Cpu, Gauge, Globe2, Layers3, RefreshCw, ShieldAlert, Siren, UserRound, UsersRound } from "lucide-react";
@@ -22,6 +22,7 @@ import { Panel, PanelHeader, ProgressMeter } from "../shared/panel";
 import { SegmentedControl } from "../shared/filter-bar";
 import { EmptyState, LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState, DataSourceNotice, UnavailableState } from "../shared/api-states";
+import { SeverityBadge } from "../shared/severity-badge";
 import { StatusBadge } from "../shared/status-badge";
 import { FleetStatusCard, type HealthIssue } from "./fleet-status-card";
 import { DailyTrendPanel, OperationsSnapshot } from "./operations-panels";
@@ -356,29 +357,30 @@ export function PlatformDashboard() {
   );
 }
 
-/** Latest open alerts from SafetySummary.latestOpen. `kind` and `severity` are shown as the server sends them (undocumented values). */
+/** Latest open alerts from SafetySummary.latestOpen, with the shared severity badge (severityName, numeric fallback). */
 function RecentEvents({ rows, now }: { rows: AlertRow[]; now: Date }) {
   if (rows.length === 0) return <EmptyState icon={Siren} title="No open events" description="The server returned no open alerts for this period." className="py-8" />;
   return (
     <ul className="px-3 pt-2 pb-3">
       {rows.slice(0, 8).map((a, i) => (
         <li key={a.id ?? `row-${i}`} className="flex items-center gap-3 rounded-xl px-2 py-2.5">
-          <span className={cn("grid size-9 shrink-0 place-items-center rounded-control", alertChip(a.severity))} aria-hidden>
+          <span className={cn("grid size-9 shrink-0 place-items-center rounded-control", alertChip(a.severity, a.severityName))} aria-hidden>
             <Siren className="size-4" />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-medium text-ink">{a.alarmName ?? `Alarm type ${a.alarmTypeId ?? "?"}`}</span>
-            <span className="block truncate text-xs text-ink-muted">{[a.deviceName ?? a.terminalNo, a.driverName, a.kind, typeof a.severity === "number" ? `severity ${a.severity}` : null].filter(Boolean).join(" · ")}</span>
+            <span className="block truncate text-xs text-ink-muted">{[a.deviceName ?? a.terminalNo, a.driverName, a.kind].filter(Boolean).join(" · ")}</span>
           </span>
           <span className="flex shrink-0 flex-col items-end gap-1">
+            <SeverityBadge severityName={a.severityName} severity={a.severity} unknown="hide" />
             {a.handlingStatus ? (
               <StatusBadge size="sm" tone={a.handlingStatus === "NEW" ? "serious" : "neutral"}>
                 {a.handlingStatus}
               </StatusBadge>
             ) : null}
             {a.alarmTime ? (
-              <time dateTime={alertIstIso(a.alarmTime)} title={formatAlertIstTime(a.alarmTime)} className="text-[11px] text-ink-subtle">
-                {alertIstRelative(a.alarmTime, now)}
+              <time dateTime={alertIso(a.alarmTime)} title={formatAlertTimestamp(a.alarmTime)} className="text-[11px] text-ink-subtle">
+                {alertRelative(a.alarmTime, now)}
               </time>
             ) : null}
           </span>

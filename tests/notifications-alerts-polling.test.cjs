@@ -328,7 +328,8 @@ test("the poll response maps to the bell: total, tab counts and lists", () => {
 });
 
 test("Safe-Fare Admin: an empty poll shows an empty bell; nothing is invented, and malformed data reads as empty", () => {
-  const empty = { unreadTotal: 0, ai: { unread: 0, items: [] }, alarm: { unread: 0, items: [] } };
+  // No unreadBySeverity sent (older backend) → null breakdowns, never invented zeros.
+  const empty = { unreadTotal: 0, unreadBySeverity: null, ai: { unread: 0, unreadBySeverity: null, items: [] }, alarm: { unread: 0, unreadBySeverity: null, items: [] } };
   same(model.readNotificationPoll({ unreadTotal: 0, aiEvents: { type: "AI_EVENT", unread: 0, items: [] }, alarm: { type: "ALARM", unread: 0, items: [] } }), empty);
   same(model.readNotificationPoll({}), empty);
   same(model.readNotificationPoll(null), empty);
@@ -339,20 +340,20 @@ test("null details: time falls back to createdAt, and the link to the reference"
   const a = access(IDENTITIES.tenantAdmin);
   const n = assigned();
   const t = model.notificationTime(n);
-  assert.equal(t.iso, "2026-11-04T05:00:00Z");
+  assert.equal(t.iso, "2026-11-04T05:00:00.000Z");
   assert.notEqual(t.text, "—");
   assert.equal(model.notificationHref(a, n), "/drive-vision/alerts?kind=incidents&alarm=840");
   for (const details of [undefined, null, {}]) {
-    assert.equal(model.notificationTime({ ...n, details }).iso, n.createdAt);
+    assert.equal(model.notificationTime({ ...n, details }).iso, new Date(n.createdAt).toISOString());
     assert.doesNotThrow(() => model.notificationHref(a, { ...n, details }));
   }
   assert.equal(model.notificationTime({ id: 1 }), null, "no time at all");
 });
 
-test("alarm notifications: the vendor's clock text is shown as sent, and details.alarmId opens the alert", () => {
+test("alarm notifications: the vendor's clock digits are shown as sent (no ±5:30), and details.alarmId opens the alert", () => {
   const a = access(IDENTITIES.tenantAdmin);
   const n = aiItem();
-  same(model.notificationTime(n), { text: "2026-11-04 09:50:54", iso: "2026-11-04T04:20:54Z" });
+  same(model.notificationTime(n, new Date("2026-11-04T06:00:00Z")), { text: "9:50 AM", iso: "2026-11-04T04:20:54.000Z" });
   assert.equal(model.notificationHref(a, n), "/drive-vision/alerts?kind=incidents&alarm=837");
 });
 
@@ -368,12 +369,12 @@ test("the bell: every poll row is unread, tabs use the tab counts, other types s
   const nc = read("components/drive-vision/app-shell/notification-center.tsx");
   assert.match(nc, /usePolledQuery\("notifications:poll", \(signal\) => alertService\.pollNotifications\(POLL_LIMIT, signal\)\)/);
   assert.match(nc, /const unread = pollQ\.data \? poll\.unreadTotal : undefined;/, "badge from unreadTotal");
-  assert.match(nc, /label="AI Events" count=\{poll\.ai\.unread\}/);
-  assert.match(nc, /label="Alarm" count=\{poll\.alarm\.unread\}/);
+  assert.match(nc, /label="AI Events" count=\{poll\.ai\.unread\} critical=\{poll\.ai\.unreadBySeverity\?\.CRITICAL \?\? 0\}/);
+  assert.match(nc, /label="Alarms" count=\{poll\.alarm\.unread\} critical=\{poll\.alarm\.unreadBySeverity\?\.CRITICAL \?\? 0\}/);
   assert.match(nc, /label="All"/);
-  assert.match(nc, /type: tab === "ALL" \? undefined : tab, unreadOnly: unreadOnly \|\| undefined, pageNumber: page, pageSize: PAGE_SIZE/, "See more");
-  assert.match(nc, /!n\.read && "bg-brand-tint\/40"/);
-  assert.match(nc, /n\.read \? "bg-transparent" : "bg-brand"/, "red dot");
+  assert.match(nc, /type: tab === "ALL" \? undefined : tab, unreadOnly: unreadOnly \|\| undefined, pageNumber: page, pageSize: PAGE_SIZE/, "All tab list");
+  assert.match(nc, /unread \? "bg-brand-tint\/30/);
+  assert.match(nc, /unread \? <span className=\{cn\("size-2 rounded-full", severity\?\.name === "CRITICAL" \? "bg-danger" : "bg-brand"\)\}/, "dot on unread rows only: orange, red when critical");
   assert.doesNotMatch(nc, /unreadCount\(\)/, "the poll replaces the separate count");
 });
 
@@ -393,7 +394,7 @@ test("read, unread and read-all: POST, no body, documented paths", async () => {
   }
 });
 
-test("See more: type, unreadOnly and paging, with the server's total", async () => {
+test("All tab list: type, unreadOnly and paging, with the server's total", async () => {
   const s = openRealm(() => ok([aiItem()], 34));
   const page = await s.svc.listNotifications({ type: "AI_EVENT", unreadOnly: true, pageNumber: 2, pageSize: 20 });
   same(s.calls[0].query, { type: "AI_EVENT", unreadOnly: "true", pageNumber: "2", pageSize: "20" });
@@ -455,7 +456,7 @@ test("pagination and filter changes: the page and filters are in the view and th
   const view = alertsModel.parseAlertsView(new URLSearchParams("kind=routine&range=30d&device=3&type=2&page=4"));
   assert.equal(alertsModel.incidentQuery(view, new Date(), { ...LIVE, kind: "ROUTINE" }).pageNumber, 4);
   const list = read("components/drive-vision/alerts/incidents.tsx");
-  assert.match(list, /const filters = JSON\.stringify\(\[view\.range, view\.deviceId, view\.typeId, openOnly, keyword\]\);/);
+  assert.match(list, /const filters = JSON\.stringify\(\[view\.range, view\.deviceId, view\.typeId, view\.severities \?\? \[\], openOnly, keyword\]\);/);
   assert.match(list, /`alerts:live:\$\{alertKind \?\? "all"\}:\$\{filters\}:\$\{view\.page\}`/, "a new key refetches at once and restarts the loop");
   assert.match(list, /serverPagination=\{\{ page: view\.page, total: listQ\.data\.total, onPageChange: onPage \}\}/, "the server's total");
   assert.doesNotMatch(list, /isLoading=\{listQ\.refreshing\}/, "polling doesn't replace the table with a skeleton");
@@ -467,13 +468,13 @@ test("page text keeps \"AI\" in capitals", () => {
 });
 
 test("severity labels are the documented scale; an unknown value isn't guessed", () => {
-  same([1, 2, 3, 4].map(alertsModel.severityLabel), ["Severe", "Moderate", "General", "Notice"]);
+  same([1, 2, 3, 4].map(alertsModel.severityLabel), ["Critical", "Moderate", "General", "Notice"]);
   assert.equal(alertsModel.severityLabel(9), "Level 9");
 });
 
 test("routine rows show device, terminal, alarm, time, severity and handling status; details use GET /alerts/{id}, not polled", async () => {
   const list = read("components/drive-vision/alerts/incidents.tsx");
-  for (const re of [/deviceLabel\(a\)/, /a\.terminalNo/, /alarmLabel\(a, typeById\)/, /formatAlertIstTime\(a\.alarmTime\)/, /alertIstRelative\(a\.alarmTime, shownAt\)/, /<SeverityBadge severity=\{a\.severity\} \/>/, /<HandlingBadge alert=\{a\} \/>/]) assert.match(list, re);
+  for (const re of [/deviceLabel\(a\)/, /a\.terminalNo/, /alarmLabel\(a, typeById\)/, /formatAlertTimestamp\(a\.alarmTime\)/, /alertRelative\(a\.alarmTime, shownAt\)/, /<SeverityBadge severityName=\{a\.severityName\} severity=\{a\.severity\} \/>/, /<HandlingBadge alert=\{a\} \/>/]) assert.match(list, re);
   assert.match(list, /useApiQuery\(id !== null \? `incidents:detail:\$\{id\}` : null, \(\) => alertService\.getAlert\(id!\)\)/, "the detail is a one-off read");
   assert.equal([...list.matchAll(/usePolledQuery\(/g)].length, 2, "the list and the other tab's total only");
   for (const label of ["Evidence", "History", "Assignee", "Driver (server)", "Terminal", "Severity"]) assert.ok(list.includes(label), label);

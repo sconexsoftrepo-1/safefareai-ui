@@ -10,6 +10,7 @@ export function FormField({
   required,
   children,
   className,
+  labelClassName,
 }: {
   id: string;
   label: string;
@@ -18,10 +19,12 @@ export function FormField({
   required?: boolean;
   children: React.ReactNode;
   className?: string;
+  /** e.g. "sr-only" to keep the label for assistive technology only. */
+  labelClassName?: string;
 }) {
   return (
     <div className={cn("space-y-1.5", className)}>
-      <Label htmlFor={id} className="text-[13px] font-medium text-ink">
+      <Label htmlFor={id} className={cn("text-[13px] font-medium text-ink", labelClassName)}>
         {label}
         {required ? <span className="text-danger" aria-hidden>*</span> : null}
       </Label>

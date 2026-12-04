@@ -1,0 +1,37 @@
+ALARM SEVERITY, ALERTS AND NOTIFICATIONS — ADDITIVE BACKEND CHANGES (03 December 2026)
+Summary of the backend team's change note, as integrated by the frontend. Additive only: no endpoint or
+request contract changed. New fields appear once the backend runs the new build.
+
+SEVERITY SCALE
+  1 = CRITICAL   2 = MODERATE   3 = GENERAL   4 = NOTICE
+  severityName: "CRITICAL" | "MODERATE" | "GENERAL" | "NOTICE" | null
+
+NEW RESPONSE FIELDS
+  AlarmDto.severityName        (GET /alarms/ai, /alarms/routine) — null possible for some AI alarms
+  AlertRow.severityName        (GET /alerts, /alerts/{id}, handling actions, dashboards, safety events)
+                               — AlertRow severity is never null
+  NotificationDto.severityName (GET /notifications, /notifications/poll items, read / unread responses)
+  AlarmTypeDto.severityName    (GET /reference/alarm-types and the PATCH response)
+
+GET /api/v1/notifications/poll?limit=20 (still polled every 5 seconds)
+  data.unreadTotal
+  data.unreadBySeverity            { CRITICAL, MODERATE, GENERAL, NOTICE } — every unread notification, all
+                                   types (incl. SENSOR, DISPATCH); the four values sum to unreadTotal
+  data.aiEvents.unread / .unreadBySeverity   AI_EVENT only
+  data.alarm.unread / .unreadBySeverity      ALARM only
+
+GET /api/v1/alerts
+  Severity filter stays numeric (1–4); never send names. The note's example writes "?severities=1,2"; the
+  documented parameter in every saved spec (api-docs-v10.json, api-docs-2026-11-17.json) is `severity`, which
+  the frontend keeps sending (severity=1&severity=2). Confirm with the backend if `severities` is also accepted.
+
+GET /api/v1/reference/alarm-types
+  New optional `severity` parameter, values 1–4, comma-separated: ?severity=1 · ?severity=1,2 ·
+  ?severity=1&active=true · ?severity=1&category=2. Without it, all matching types are returned (unchanged).
+
+DATA / ROLLOUT
+  - Stored alarms are not backfilled yet: older rows mostly show GENERAL (their severity is 3).
+  - The frontend never computes a severity; severityName is authoritative, the number is only a fallback
+    while a backend without the field is running. Null stays unclassified.
+  - Safety score calculations stay backend-owned. Report Severity columns stay numeric.
+  - Mobile compact alert endpoints are unchanged.

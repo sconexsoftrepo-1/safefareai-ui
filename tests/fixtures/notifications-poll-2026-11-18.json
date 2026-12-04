@@ -1,0 +1,74 @@
+{
+  "_source": "Shape and values from the GET /safe-fare/api/v1/notifications/poll?limit=20 response described in the redesign brief of 2026-11-18 (unreadTotal 720, AI Events 709, Alarm 10). Only a few items are kept; ids, names other than AP31Z0044 and terminal numbers are synthetic. createdAt carries +05:30; details.alarmTime ends in Z; vendorAlarmTime is the vendor's Indian clock.",
+  "code": 200,
+  "msg": "Success",
+  "data": {
+    "unreadTotal": 720,
+    "aiEvents": {
+      "type": "AI_EVENT",
+      "unread": 709,
+      "items": [
+        {
+          "id": 9101,
+          "type": "AI_EVENT",
+          "severity": 3,
+          "title": "AP31Z0044:Not Looking Ahead For A Long Time",
+          "body": "AP31Z0044 (13600000044) Not Looking Ahead For A Long Time at 2026-11-18 15:51:20",
+          "refType": "ALARM",
+          "refId": "2488",
+          "createdAt": "2026-11-18T15:51:24+05:30",
+          "readAt": null,
+          "read": false,
+          "details": { "kind": "AI", "alarmId": 2488, "deviceId": 1215, "deviceName": "AP31Z0044", "terminalNo": "13600000044", "alarmTypeId": 208, "alarmName": "Not Looking Ahead For A Long Time", "alarmTime": "2026-11-18T15:51:20Z", "vendorAlarmTime": "2026-11-18 15:51:20" }
+        },
+        {
+          "id": 9100,
+          "type": "AI_EVENT",
+          "severity": 1,
+          "title": "AP31Z0044:Phone Call",
+          "body": "AP31Z0044 (13600000044) Phone Call at 2026-11-18 15:40:02",
+          "refType": "ALARM",
+          "refId": "2487",
+          "createdAt": "2026-11-18T15:40:05+05:30",
+          "readAt": null,
+          "read": false,
+          "details": { "kind": "AI", "alarmId": 2487, "deviceId": 1215, "deviceName": "AP31Z0044", "terminalNo": "13600000044", "alarmTypeId": 210, "alarmName": "Phone Call", "alarmTime": "2026-11-18T15:40:02Z", "vendorAlarmTime": "2026-11-18 15:40:02" }
+        }
+      ]
+    },
+    "alarm": {
+      "type": "ALARM",
+      "unread": 10,
+      "items": [
+        {
+          "id": 9050,
+          "type": "ALARM",
+          "severity": 2,
+          "title": "TS09AB1234:Overspeed",
+          "body": "TS09AB1234 (13600000099) Overspeed at 2026-11-18 15:30:10",
+          "refType": "ALARM",
+          "refId": "2480",
+          "createdAt": "2026-11-18T15:30:12+05:30",
+          "readAt": null,
+          "read": false,
+          "details": { "kind": "ROUTINE", "alarmId": 2480, "deviceId": 1300, "deviceName": "TS09AB1234", "terminalNo": "13600000099", "alarmTypeId": 1, "alarmName": "Overspeed", "alarmTime": "2026-11-18T15:30:10Z", "vendorAlarmTime": "2026-11-18 15:30:10" }
+        },
+        {
+          "id": 9049,
+          "type": "ALARM",
+          "severity": 2,
+          "title": "Alert assigned",
+          "body": "An alert was assigned to you",
+          "refType": "ALARM",
+          "refId": "2470",
+          "createdAt": "2026-11-18T15:00:00+05:30",
+          "readAt": null,
+          "read": false,
+          "details": null
+        }
+      ]
+    }
+  },
+  "total": null,
+  "extend": null
+}

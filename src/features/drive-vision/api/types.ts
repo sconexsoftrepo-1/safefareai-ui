@@ -1,3 +1,4 @@
+import type { SeverityName } from "../utils/severity";
 /**
  * Types mirroring the Safe-Fare Fleet BFF OpenAPI schemas (3.1.0, /v3/api-docs).
  * Field names and optionality follow the spec exactly: the spec marks almost nothing as
@@ -366,8 +367,10 @@ export interface AlarmDto {
   alarmTime?: string;
   vendorAlarmTime?: string;
   endedAt?: string;
-  /** Integer scale not documented (observed 2–3). */
-  severity?: number;
+  /** 1 critical, 2 moderate, 3 general, 4 notice. May be null for some AI alarms. Filters use this number. */
+  severity?: number | null;
+  /** Display value (backend build of 2026-12-03); absent on older builds, null when the severity is null. */
+  severityName?: SeverityName | null;
   speedKmh?: number;
   lat?: number;
   lon?: number;
@@ -394,7 +397,16 @@ export interface AlarmTypeDto {
   label?: string;
   category?: number;
   defaultSeverity?: number;
+  /** Name of `defaultSeverity` (backend build of 2026-12-03; also in the PATCH response). */
+  severityName?: SeverityName | null;
   active?: boolean;
+}
+
+/** GET /reference/alarm-types query. `severity`: optional 1–4 values, sent comma-separated ("1,2"). */
+export interface AlarmTypeQuery {
+  category?: number;
+  active?: boolean;
+  severity?: number[];
 }
 
 // ── Reference data ───────────────────────────────────────────────────────────
@@ -912,4 +924,6 @@ export interface VoiceDto {
   syncedAt?: string;
 }
 
+export type { SeverityName } from "../utils/severity";
 export * from "./types-operations";
+export * from "./types-journey";

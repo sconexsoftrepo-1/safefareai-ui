@@ -4,15 +4,17 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { FileVideo, ImageIcon, MapPinOff, Route as RouteIcon } from "lucide-react";
 import type { AlarmDto, AlarmTypeDto } from "@/features/drive-vision/api/types";
-import { formatLocalDateTime, formatSeconds } from "@/features/drive-vision/utils/format";
+import { formatSeconds } from "@/features/drive-vision/utils/format";
+import { formatAlertTimestamp } from "@/features/drive-vision/utils/alert-ist-time";
 import { formatLatLon } from "@/features/drive-vision/utils/geo";
+import { vehicleDetailHref } from "@/features/drive-vision/access/access-policy";
 import { DetailRow, SlideOverPanel } from "../shared/slide-over-panel";
 import { StatusBadge } from "../shared/status-badge";
 import { EmptyState } from "../shared/feedback";
 import { UnavailableState } from "../shared/api-states";
 import { GeoMap } from "../map/geo-map";
-import { snappedBounds } from "../map/projection";
-import { alarmLabel, alarmPosition, deviceLabel, severityLabel, type AlarmKind } from "./alerts-model";
+import { SeverityBadge } from "../shared/severity-badge";
+import { alarmLabel, alarmPosition, deviceLabel, type AlarmKind } from "./alerts-model";
 import { EvidenceViewer } from "./evidence-viewer";
 import { evidenceFromAlarm, type EvidenceItem } from "./evidence-model";
 
@@ -43,7 +45,7 @@ export function EventDetailDrawer({
       onOpenChange={onOpenChange}
       width="lg"
       title={alarm ? alarmLabel(alarm, typeById) : ""}
-      description={alarm ? `${deviceLabel(alarm)}${alarm.alarmTime ? ` · ${formatLocalDateTime(alarm.alarmTime)}` : ""}` : undefined}
+      description={alarm ? `${deviceLabel(alarm)}${alarm.alarmTime ? ` · ${formatAlertTimestamp(alarm.alarmTime)}` : ""}` : undefined}
       headerExtra={
         alarm ? (
           <>
@@ -66,7 +68,6 @@ export function EventDetailDrawer({
 
 function EventDetailBody({ alarm, typeById }: { alarm: AlarmDto; typeById: Map<number | undefined, AlarmTypeDto> }) {
   const pos = useMemo(() => alarmPosition(alarm), [alarm]);
-  const bounds = useMemo(() => (pos ? snappedBounds([pos]) : null), [pos]);
   const media = [evidenceFromAlarm(alarm, "image"), evidenceFromAlarm(alarm, "video")].filter((m): m is EvidenceItem => m !== null);
   const [viewing, setViewing] = useState<EvidenceItem | null>(null);
   const type = typeById.get(alarm.alarmTypeId);
@@ -103,7 +104,7 @@ function EventDetailBody({ alarm, typeById }: { alarm: AlarmDto; typeById: Map<n
         <dl className="divide-y divide-line">
           <DetailRow label="Device">
             {alarm.deviceId !== undefined ? (
-              <Link href={`/drive-vision/vehicles/${alarm.deviceId}`} className="hover:underline">
+              <Link href={vehicleDetailHref(alarm.deviceId)} className="hover:underline">
                 {deviceLabel(alarm)}
               </Link>
             ) : (
@@ -116,13 +117,13 @@ function EventDetailBody({ alarm, typeById }: { alarm: AlarmDto; typeById: Map<n
             </DetailRow>
           ) : null}
           <DetailRow label="Alarm type">{type?.label ? `${type.label}${type.code ? ` (${type.code})` : ""}` : alarm.alarmTypeId !== undefined ? `#${alarm.alarmTypeId}` : "—"}</DetailRow>
-          <DetailRow label="Started">{alarm.alarmTime ? formatLocalDateTime(alarm.alarmTime) : "—"}</DetailRow>
-          {alarm.endedAt ? <DetailRow label="Ended">{formatLocalDateTime(alarm.endedAt)}</DetailRow> : null}
+          <DetailRow label="Started">{alarm.alarmTime ? formatAlertTimestamp(alarm.alarmTime) : "—"}</DetailRow>
+          {alarm.endedAt ? <DetailRow label="Ended">{formatAlertTimestamp(alarm.endedAt)}</DetailRow> : null}
           {typeof alarm.durationSeconds === "number" ? <DetailRow label="Duration">{formatSeconds(alarm.durationSeconds)}</DetailRow> : null}
           <DetailRow label="Speed">{typeof alarm.speedKmh === "number" ? `${alarm.speedKmh} km/h` : "—"}</DetailRow>
           <DetailRow label="Coordinates">{pos ? <span className="text-xs tabular">{formatLatLon(pos)}</span> : "Not reported"}</DetailRow>
           <DetailRow label="Severity">
-            {typeof alarm.severity === "number" ? severityLabel(alarm.severity) : "—"}
+            <SeverityBadge severityName={alarm.severityName} severity={alarm.severity} size="md" unknown="badge" />
           </DetailRow>
           <DetailRow label="Handling status">{alarm.handlingStatus ?? "—"}</DetailRow>
           {alarm.vendorAlarmTime ? <DetailRow label="Vendor time">{alarm.vendorAlarmTime}</DetailRow> : null}
@@ -139,7 +140,6 @@ function EventDetailBody({ alarm, typeById }: { alarm: AlarmDto; typeById: Map<n
               <GeoMap
                 ariaLabel="Alarm location"
                 className="min-h-0"
-                bounds={bounds}
                 pins={[{ id: `alarm-${alarm.id}`, kind: "alarm", ...pos, title: alarmLabel(alarm, typeById) }]}
                 focus={{ ...pos, zoom: 15 }}
                 showLegend={false}

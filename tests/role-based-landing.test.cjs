@@ -167,7 +167,8 @@ test("/drive-vision goes to each user's own default", () => {
 });
 
 test("the root pages no longer send everyone to Fleet Overview", () => {
-  assert.match(read("app/page.tsx"), /redirect\("\/drive-vision"\)/);
+  // `/` is the public website; signing in (or opening /drive-vision) is what picks a user's landing.
+  assert.doesNotMatch(read("app/page.tsx"), /redirect|router|overview/i);
   const index = read("app/drive-vision/page.tsx");
   assert.doesNotMatch(index, /redirect\(|overview/);
 });
@@ -270,7 +271,7 @@ test("the leak itself: Driver signs out, Safe-Fare Admin signs in, Platform Over
 test("after a sign-out AuthGate sends the user to a clean /login", () => {
   const gate = read("components/drive-vision/auth/auth-gate.tsx");
   assert.match(gate, /if \(endReason === "signed-out"\) \{\s*router\.replace\("\/login"\);\s*return;\s*\}/);
-  assert.match(gate, /new URLSearchParams\(\{ next: pathname \}\)/, "other cases still keep the page");
+  assert.match(gate, /loginHref\(loginReturnPath\(pathname, window\.location\.search\)/, "other cases still keep the page (path and query)");
 });
 
 test("the login screen decides only once authenticated, through the access check", () => {
