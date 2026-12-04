@@ -3,6 +3,7 @@ import { BrainCircuit, Siren } from "lucide-react";
 import { formatDateTime, formatRelative } from "@/features/drive-vision/utils/format";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "../shared/feedback";
+import { SeverityBadge } from "../shared/severity-badge";
 import { StatusBadge } from "../shared/status-badge";
 import type { LiveAlarm } from "./live-dashboard-model";
 
@@ -28,6 +29,7 @@ export function LiveActivityList({ alarms, now, limit = 6, hrefFor }: { alarms: 
               </span>
             </span>
             <span className="flex shrink-0 flex-col items-end gap-1">
+              <SeverityBadge severityName={a.severityName} severity={a.severity} unknown="hide" />
               {a.handlingStatus ? (
                 <StatusBadge size="sm" tone={a.handlingStatus === "NEW" ? "serious" : "neutral"}>
                   {a.handlingStatus}

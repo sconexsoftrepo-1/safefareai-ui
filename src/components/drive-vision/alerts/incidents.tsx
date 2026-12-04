@@ -20,13 +20,14 @@ import { DetailRow, SlideOverPanel } from "../shared/slide-over-panel";
 import { ConfirmDialog } from "../shared/confirm-dialog";
 import { FormField } from "../shared/form-field";
 import { SearchInput } from "../shared/filter-bar";
+import { SeverityBadge } from "../shared/severity-badge";
 import { StatusBadge } from "../shared/status-badge";
 import { toast } from "../shared/toast-provider";
 import { useAccess, useCan } from "@/features/drive-vision/access/use-access";
 import { safeHttpUrl } from "../reports/reports-model";
 import { EvidenceViewer } from "./evidence-viewer";
 import { availabilityLabel, evidenceFromRow, type EvidenceItem } from "./evidence-model";
-import { ALARM_PAGE_SIZE, alarmLabel, deviceLabel, incidentQuery, severityLabel, type AlertKindParam, type AlertsTab, type AlertsView } from "./alerts-model";
+import { ALARM_PAGE_SIZE, alarmLabel, deviceLabel, incidentQuery, type AlertKindParam, type AlertsTab, type AlertsView } from "./alerts-model";
 
 const SEARCH_DEBOUNCE_MS = 350;
 const KIND_TAB: Record<AlertKindParam, AlertsTab> = { AI: "ai", ROUTINE: "routine" };
@@ -73,7 +74,7 @@ export function IncidentsList({
     return () => clearTimeout(timer);
   }, [searchInput, keyword, onPage]);
 
-  const filters = JSON.stringify([view.range, view.deviceId, view.typeId, openOnly, keyword]);
+  const filters = JSON.stringify([view.range, view.deviceId, view.typeId, view.severities ?? [], openOnly, keyword]);
   const listQ = usePolledQuery(canRead ? `alerts:live:${alertKind ?? "all"}:${filters}:${view.page}` : null, (signal) => alertService.listAlerts(incidentQuery(view, new Date(), { openOnly, keyword, kind: alertKind }), signal));
   const otherKind: AlertKindParam | null = alertKind ? (alertKind === "AI" ? "ROUTINE" : "AI") : null;
   const otherQ = usePolledQuery(canRead && otherKind ? `alerts:live-count:${otherKind}:${filters}` : null, (signal) => alertService.listAlerts({ ...incidentQuery(view, new Date(), { openOnly, keyword, kind: otherKind! }), pageNumber: 1, pageSize: 1 }, signal));
@@ -147,7 +148,7 @@ export function IncidentsList({
         ),
     },
     { id: "assignee", header: "Assignee", hideBelow: "lg", cell: (a) => a.assigneeName ?? <span className="text-ink-subtle">—</span> },
-    { id: "severity", header: "Severity", cell: (a) => <SeverityBadge severity={a.severity} /> },
+    { id: "severity", header: "Severity", cell: (a) => <SeverityBadge severityName={a.severityName} severity={a.severity} /> },
     { id: "status", header: "Status", cell: (a) => <HandlingBadge alert={a} /> },
   ];
 
@@ -186,15 +187,6 @@ export function IncidentsList({
       )}
       <AlertWorkflowDrawer id={view.alarmId} typeById={typeById} onClose={() => onOpen(null)} onChanged={refetch} />
     </>
-  );
-}
-
-function SeverityBadge({ severity }: { severity: number | null | undefined }) {
-  if (typeof severity !== "number") return <span className="text-ink-subtle">—</span>;
-  return (
-    <StatusBadge size="sm" tone={severity === 1 ? "serious" : severity === 2 ? "warning" : "neutral"}>
-      {severityLabel(severity)}
-    </StatusBadge>
   );
 }
 
@@ -303,7 +295,7 @@ export function AlertWorkflowDrawer({ id, typeById, onClose, onChanged }: { id: 
                 <HandlingBadge alert={alert} />
               </DetailRow>
               <DetailRow label="Severity">
-                <SeverityBadge severity={alert.severity} />
+                <SeverityBadge severityName={alert.severityName} severity={alert.severity} size="md" />
               </DetailRow>
               <DetailRow label="Kind">{alert.kind ?? "—"}</DetailRow>
               <DetailRow label="Device">{deviceLabel(alert)}</DetailRow>

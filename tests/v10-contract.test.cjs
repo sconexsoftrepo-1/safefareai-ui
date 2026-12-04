@@ -154,6 +154,10 @@ const OFF_SPEC_QUERY = [
   /^(POST \/api\/v1\/devices|PUT \/api\/v1\/devices\/\{id\}) body\.(vehicleId|unlinkVehicle): field sent by the frontend is not in the V10 request schema/,
   // Journey & dispatch (docs/openapi/openapi-journey-dispatch.json): new dispatch `Row` / `DispatchRequest` / `ShiftDto`
   // fields and the `shiftId` list filter; checked against that contract in tests/journey-dispatch.test.cjs.
+  // Alarm severity — backend change of 2026-12-03 (docs/contracts/alarm-severity-2026-12-03.txt; tests/alarm-severity.test.cjs):
+  // `severityName` on AlarmDto / AlertRow / NotificationDto / AlarmTypeDto and the optional alarm-types `?severity` filter.
+  /\.severityName: field read by the frontend is not in the V10 response schema/,
+  /^GET \/api\/v1\/reference\/alarm-types \?severity: query parameter sent by the frontend is not a V10 parameter/,
   /\/api\/v1\/(dispatches|driver\/dispatches)[^ ]* \?shiftId: query parameter sent by the frontend is not a V10 parameter/,
   /\.(originLat|originLon|originRadiusM|destinationLat|destinationLon|destinationRadiusM|driverStartedAt|systemStartedAt|driverCompletedAt|systemCompletedAt|startMethod|completionMethod|gpsStatus|gpsCheckedAt|shiftId|originPlaceId|destinationPlaceId|waypoints|routePolyline|estimatedDistanceM|estimatedDurationS|destinationDwellSeconds|arrivalStatus|arrivalDetectedAt|arrivalNotifiedAt|arrivalRespondedAt|dispatches|activeDispatchId|activeVendorTrip): field (read|sent) by the frontend is not in the V10 (response|request) schema/,
 ];

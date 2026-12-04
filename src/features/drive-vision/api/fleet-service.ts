@@ -16,6 +16,7 @@ import type {
   AlarmDto,
   AlarmListQuery,
   AlarmTypeDto,
+  AlarmTypeQuery,
   ApiResponse,
   DataSourceExtend,
   DeviceDto,
@@ -28,6 +29,17 @@ import type {
   TrackDto,
   TrackQuery,
 } from "./types";
+import { severityFilterValues } from "../utils/severity";
+
+/** Query params for GET /reference/alarm-types: `severity` joined as "1,2", omitted when empty. Pure: unit-tested. */
+export function alarmTypeParams(query: AlarmTypeQuery): { category?: number; active?: boolean; severity?: string } {
+  const out: { category?: number; active?: boolean; severity?: string } = {};
+  if (query.category !== undefined) out.category = query.category;
+  if (query.active !== undefined) out.active = query.active;
+  const sev = severityFilterValues(query.severity);
+  if (sev.length) out.severity = sev.join(",");
+  return out;
+}
 
 /** A list page plus the envelope's `total` and data-source metadata. */
 export interface ListResult<T> {
@@ -164,9 +176,13 @@ export const fleetService = {
     return toList(await api.get<ObjectTypeDto[]>("/reference/object-types", { query, signal }));
   },
 
-  /** GET /api/v1/reference/alarm-types → ApiResponseListAlarmTypeDto. */
-  async alarmTypes(query: { category?: number; active?: boolean } = {}, signal?: AbortSignal): Promise<ListResult<AlarmTypeDto>> {
-    return toList(await api.get<AlarmTypeDto[]>("/reference/alarm-types", { query, signal }));
+  /**
+   * GET /api/v1/reference/alarm-types → ApiResponseListAlarmTypeDto. `severity` (optional) narrows to those numeric
+   * levels, sent as one comma-separated value ("1,2"); invalid values are dropped and an empty list sends nothing, so
+   * the server returns every matching type as before. `category` and `active` are unchanged.
+   */
+  async alarmTypes(query: AlarmTypeQuery = {}, signal?: AbortSignal): Promise<ListResult<AlarmTypeDto>> {
+    return toList(await api.get<AlarmTypeDto[]>("/reference/alarm-types", { query: alarmTypeParams(query), signal }));
   },
 
   // ── Geofences ──────────────────────────────────────────────────────────────

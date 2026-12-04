@@ -1,3 +1,5 @@
+import type { SeverityName } from "../utils/severity";
+
 /**
  * Schemas added to the BFF spec after 2026-10-27 (/v3/api-docs, 172 operations, re-downloaded
  * 2026-10-29): dashboard, trips, drivers, dispatch, driver app, workforce, safety, alerts,
@@ -676,8 +678,10 @@ export interface AlertRow {
   alarmTypeId?: number;
   alarmName?: string;
   kind?: string;
-  /** 1 severe, 2 moderate, 3 general, 4 notice (docs/contracts/polling-apis.txt). */
+  /** 1 critical, 2 moderate, 3 general, 4 notice. Never null on AlertRow. Filters use this number. */
   severity?: number;
+  /** Display value (backend build of 2026-12-03); absent on older builds. */
+  severityName?: SeverityName | null;
   speedKmh?: number;
   lat?: number;
   lon?: number;
@@ -775,7 +779,9 @@ export type AlertAssignRequest = AssignDriverRequest;
 export interface NotificationDto {
   id?: number;
   type?: string;
-  severity?: number;
+  severity?: number | null;
+  /** Display value (backend build of 2026-12-03); absent on older builds. */
+  severityName?: SeverityName | null;
   title?: string;
   body?: string;
   refType?: string;
@@ -807,12 +813,16 @@ export interface NotificationDetails {
 export interface NotificationTabDto {
   type?: string;
   unread?: number;
+  /** Unread of this tab's type only, all four keys (backend build of 2026-12-03; absent before). */
+  unreadBySeverity?: Record<SeverityName, number> | null;
   items?: NotificationDto[];
 }
 
 /** GET /notifications/poll (docs/contracts/polling-apis.txt; not in api-docs-v10.json). */
 export interface NotificationPollDto {
   unreadTotal?: number;
+  /** Every unread notification (all types, incl. SENSOR / DISPATCH); the four values sum to unreadTotal. */
+  unreadBySeverity?: Record<SeverityName, number> | null;
   aiEvents?: NotificationTabDto;
   alarm?: NotificationTabDto;
 }

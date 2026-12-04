@@ -13,7 +13,8 @@ import { StatusBadge } from "../shared/status-badge";
 import { EmptyState } from "../shared/feedback";
 import { UnavailableState } from "../shared/api-states";
 import { GeoMap } from "../map/geo-map";
-import { alarmLabel, alarmPosition, deviceLabel, severityLabel, type AlarmKind } from "./alerts-model";
+import { SeverityBadge } from "../shared/severity-badge";
+import { alarmLabel, alarmPosition, deviceLabel, type AlarmKind } from "./alerts-model";
 import { EvidenceViewer } from "./evidence-viewer";
 import { evidenceFromAlarm, type EvidenceItem } from "./evidence-model";
 
@@ -122,7 +123,7 @@ function EventDetailBody({ alarm, typeById }: { alarm: AlarmDto; typeById: Map<n
           <DetailRow label="Speed">{typeof alarm.speedKmh === "number" ? `${alarm.speedKmh} km/h` : "—"}</DetailRow>
           <DetailRow label="Coordinates">{pos ? <span className="text-xs tabular">{formatLatLon(pos)}</span> : "Not reported"}</DetailRow>
           <DetailRow label="Severity">
-            {typeof alarm.severity === "number" ? severityLabel(alarm.severity) : "—"}
+            <SeverityBadge severityName={alarm.severityName} severity={alarm.severity} size="md" unknown="badge" />
           </DetailRow>
           <DetailRow label="Handling status">{alarm.handlingStatus ?? "—"}</DetailRow>
           {alarm.vendorAlarmTime ? <DetailRow label="Vendor time">{alarm.vendorAlarmTime}</DetailRow> : null}

@@ -234,7 +234,7 @@ export function buildEventList(r: TripReportDto): ReportEvent[] {
       timeMs: timeMs(a.alarmTime),
       time: ts(a.alarmTime),
       title: [fmtText(a.alarmName), fmtText(a.kind)].filter((x) => x !== DASH).join(" · ") || "Alert",
-      severity: fmtSeverity(a.severity),
+      severity: fmtSeverity(a.severity, a.severityName),
       status: [humanize(a.handlingStatus), fmtText(a.handlingOutcome)].filter((x) => x !== DASH).join(" · ") || DASH,
       speed: fmtSpeed(a.speedKmh),
       location: fmtText(a.address) !== DASH ? fmtText(a.address) : fmtLatLon(a.lat, a.lon),

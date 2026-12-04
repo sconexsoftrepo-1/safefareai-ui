@@ -16,6 +16,7 @@ import { canDriver } from "@/features/drive-vision/access/access-policy";
 import { formatDateTime, formatSeconds } from "@/features/drive-vision/utils/format";
 import { cn } from "@/lib/utils";
 import { SlideOverPanel } from "../shared/slide-over-panel";
+import { SeverityBadge } from "../shared/severity-badge";
 import { ApiErrorState } from "../shared/api-states";
 import { LoadingSkeleton } from "../shared/feedback";
 import { StatusBadge } from "../shared/status-badge";
@@ -357,6 +358,7 @@ export function JourneyView({ journey, mode, canClassify, canResolve, onChanged 
               <li key={a.id ?? i} className="flex flex-wrap items-center gap-1.5">
                 <AlertTriangle className="size-3.5 text-serious" aria-hidden />
                 <span className="font-medium">{a.alarmName ?? "Alert"}</span>
+                <SeverityBadge severityName={a.severityName} severity={a.severity} unknown="hide" />
                 <span className="text-ink-muted">· {t(a.alarmTime)}</span>
                 {a.handlingStatus ? <span className="text-ink-muted">· {humanizeCode(a.handlingStatus)}</span> : null}
               </li>

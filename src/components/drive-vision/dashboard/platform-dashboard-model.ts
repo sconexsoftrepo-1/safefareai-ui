@@ -1,3 +1,4 @@
+import { resolveSeverity } from "@/features/drive-vision/utils/severity";
 import type { TenantDto } from "@/features/drive-vision/api/types";
 
 /**
@@ -90,10 +91,14 @@ export function topTenantsByFleetSize(items: readonly TenantDto[], limit = 5): T
     .slice(0, limit);
 }
 
-/** Chip colours for an alert, from the app's severity scale (1 Severe, 2 Moderate, 3 General, 4 Notice). Unknown levels stay neutral. */
-export function alertChip(severity: number | undefined): string {
-  if (severity === 1) return "bg-danger-soft text-danger";
-  if (severity === 2) return "bg-warning-soft text-warning";
-  if (severity === 3 || severity === 4) return "bg-powder text-info";
+/**
+ * Chip colours for an alert from the shared severity model (backend severityName first, numeric fallback): Critical red,
+ * Moderate orange, General blue, Notice and unknown neutral.
+ */
+export function alertChip(severity: number | null | undefined, severityName?: string | null): string {
+  const s = resolveSeverity({ severity, severityName });
+  if (s?.name === "CRITICAL") return "bg-danger-soft text-danger";
+  if (s?.name === "MODERATE") return "bg-serious-soft text-serious";
+  if (s?.name === "GENERAL") return "bg-powder text-info";
   return "bg-surface-sunken text-ink-muted";
 }

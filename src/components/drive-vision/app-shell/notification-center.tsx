@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, Check, CheckCheck, ChevronRight, Loader2, Undo2 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -14,12 +14,14 @@ import { formatLocalDateTime } from "@/features/drive-vision/utils/format";
 import { cn } from "@/lib/utils";
 import { ApiErrorState } from "../shared/api-states";
 import { EmptyState, LoadingSkeleton } from "../shared/feedback";
-import { StatusBadge } from "../shared/status-badge";
+import { SeverityBadge } from "../shared/severity-badge";
 import { toast } from "../shared/toast-provider";
 import { HEADER_ICON } from "./header-styles";
 import { canPerform, reachableHref } from "@/features/drive-vision/access/access-policy";
 import { useAccess } from "@/features/drive-vision/access/use-access";
+import { SEVERITY_LABEL, SEVERITY_NAMES, criticalIncreased, type SeverityCounts } from "@/features/drive-vision/utils/severity";
 import {
+  criticalUnread,
   mergeNotifications,
   notificationAge,
   notificationHref,
@@ -28,6 +30,7 @@ import {
   notificationTime,
   notificationTitle,
   readNotificationPoll,
+  severitySummary,
   type NotificationTab,
 } from "./notifications-model";
 import { canUseMaintenance, maintenanceTenant } from "@/features/drive-vision/access/maintenance-access";
@@ -77,6 +80,25 @@ export function NotificationCenter() {
   const maintenanceQ = useApiQuery(open && maintenance && maintenanceScope.ok && (isMaintenance || showMaintenanceOnAll) ? `notifications:maintenance:${maintenanceScope.tenantId}` : null, () => maintenanceService.notifications(maintenanceScope.ok ? maintenanceScope.tenantId : null));
   const maintenanceItems = maintenanceQ.data?.items ?? [];
   const unread = pollQ.data ? poll.unreadTotal : undefined;
+  const critical = pollQ.data ? criticalUnread(poll) : null;
+  const summary = severitySummary(poll, tab);
+
+  // One toast when a successful poll reports more critical unread than the previous successful poll. Failed polls keep
+  // the previous data object (no re-run); a fresh session or tenant switch (no data) starts again without a toast.
+  const lastCritical = useRef<number | null>(null);
+  const pollData = pollQ.data;
+  useEffect(() => {
+    if (!pollData) {
+      lastCritical.current = null;
+      return;
+    }
+    const next = criticalUnread(readNotificationPoll(pollData));
+    if (criticalIncreased(lastCritical.current, next)) {
+      const added = next! - lastCritical.current!;
+      toast.error(added === 1 ? "New critical notification" : `${added} new critical notifications`, { description: `${next} critical unread. Open the bell to review.`, id: "critical-notifications" });
+    }
+    lastCritical.current = next;
+  }, [pollData]);
   const tabUnread = tab === "AI_EVENT" ? poll.ai.unread : tab === "ALARM" ? poll.alarm.unread : isMaintenance ? 0 : poll.unreadTotal;
   const listItems = listQ.data?.items;
   const items = useMemo(() => (fullList ? mergeNotifications(listItems) : tab === "AI_EVENT" ? poll.ai.items : poll.alarm.items), [fullList, listItems, tab, poll]);
@@ -137,7 +159,7 @@ export function NotificationCenter() {
     router.push(href);
   }
 
-  const label = typeof unread === "number" ? `Notifications, ${unread} unread` : "Notifications";
+  const label = typeof unread === "number" ? `Notifications, ${unread} unread${critical ? `, ${critical} critical` : ""}` : "Notifications";
   const emptyText = tab === "AI_EVENT" ? "No unread AI events." : tab === "ALARM" ? "No unread alarms." : "You're all caught up.";
   const maintenancePages = Math.max(1, Math.ceil(maintenanceItems.length / PAGE_SIZE));
   const pager = "rounded-lg px-2 py-1 font-medium hover:bg-surface-muted hover:text-ink disabled:opacity-50";
@@ -155,10 +177,17 @@ export function NotificationCenter() {
       }}
     >
       <PopoverTrigger asChild>
-        <button type="button" className={cn(HEADER_ICON, "relative")} aria-label={label} title={pollQ.error ? `Notifications may be out of date: ${describeApiError(pollQ.error)}` : undefined} data-testid="notification-bell">
+        <button
+          type="button"
+          className={cn(HEADER_ICON, "relative", critical ? "text-danger ring-2 ring-danger/40" : undefined)}
+          aria-label={label}
+          title={pollQ.error ? `Notifications may be out of date: ${describeApiError(pollQ.error)}` : critical ? `${critical} critical unread` : undefined}
+          data-testid="notification-bell"
+          data-critical={critical ? "true" : "false"}
+        >
           <Bell className="size-[17px]" />
           {typeof unread === "number" && unread > 0 ? (
-            <span className="absolute -top-0.5 -right-0.5 grid min-w-[18px] place-items-center rounded-full bg-brand px-1 text-[10px] leading-[18px] font-semibold text-white tabular" aria-hidden data-testid="notification-badge">
+            <span className={cn("absolute -top-0.5 -right-0.5 grid min-w-[18px] place-items-center rounded-full px-1 text-[10px] leading-[18px] font-semibold text-white tabular", critical ? "bg-danger" : "bg-brand")} aria-hidden data-testid="notification-badge">
               {unread > 99 ? "99+" : unread}
             </span>
           ) : null}
@@ -187,11 +216,12 @@ export function NotificationCenter() {
           ) : null}
         </div>
         <div role="tablist" aria-label="Notification type" className="scrollbar-thin flex shrink-0 gap-1 overflow-x-auto border-b border-line px-2.5 pb-2">
-          <TabButton label="AI Events" count={poll.ai.unread} active={tab === "AI_EVENT"} onClick={() => chooseTab("AI_EVENT")} />
-          <TabButton label="Alarms" count={poll.alarm.unread} active={tab === "ALARM"} onClick={() => chooseTab("ALARM")} />
+          <TabButton label="AI Events" count={poll.ai.unread} critical={poll.ai.unreadBySeverity?.CRITICAL ?? 0} active={tab === "AI_EVENT"} onClick={() => chooseTab("AI_EVENT")} />
+          <TabButton label="Alarms" count={poll.alarm.unread} critical={poll.alarm.unreadBySeverity?.CRITICAL ?? 0} active={tab === "ALARM"} onClick={() => chooseTab("ALARM")} />
           {maintenance ? <TabButton label="Maintenance" active={isMaintenance} onClick={() => chooseTab("MAINTENANCE")} /> : null}
           <TabButton label="All" active={tab === "ALL"} onClick={() => chooseTab("ALL")} />
         </div>
+        {summary ? <SeveritySummary scope={summary.scope} counts={summary.counts} /> : null}
         {pollQ.stale ? (
           <p className="shrink-0 border-b border-line bg-warning-soft px-4 py-1.5 text-[11.5px] text-warning" role="status" data-testid="notification-stale">
             Couldn&apos;t refresh. Showing the last update{pollQ.updatedAt ? ` from ${formatLocalDateTime(new Date(pollQ.updatedAt))}` : ""}.
@@ -294,16 +324,39 @@ export function NotificationCenter() {
   );
 }
 
-function TabButton({ label, count, active, onClick }: { label: string; count?: number; active: boolean; onClick: () => void }) {
+function TabButton({ label, count, critical = 0, active, onClick }: { label: string; count?: number; critical?: number; active: boolean; onClick: () => void }) {
   return (
     <button type="button" role="tab" aria-selected={active} onClick={onClick} className={cn("inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium whitespace-nowrap", active ? "bg-ink text-white" : "text-ink-muted hover:bg-surface-muted hover:text-ink")} data-tab={label}>
       {label}
       {count ? (
-        <span className={cn("rounded-full px-1.5 text-[11px] font-semibold tabular", active ? "bg-white/20 text-white" : "bg-brand-soft text-brand-deep")} data-testid="notification-tab-count">
+        <span
+          className={cn("rounded-full px-1.5 text-[11px] font-semibold tabular", critical > 0 ? "bg-danger text-white" : active ? "bg-white/20 text-white" : "bg-brand-soft text-brand-deep")}
+          data-testid="notification-tab-count"
+          data-critical={critical > 0 ? "true" : "false"}
+          title={critical > 0 ? `${critical} critical` : undefined}
+        >
           {count > 999 ? "999+" : count}
+          {critical > 0 ? <span className="sr-only">, {critical} critical</span> : null}
         </span>
       ) : null}
     </button>
+  );
+}
+
+const SUMMARY_DOT: Record<keyof SeverityCounts, string> = { CRITICAL: "bg-danger", MODERATE: "bg-serious", GENERAL: "bg-info", NOTICE: "bg-ink-subtle" };
+
+/** One quiet line under the tabs: unread per severity for the active tab (or all types), zero levels left out. */
+function SeveritySummary({ scope, counts }: { scope: string; counts: SeverityCounts }) {
+  return (
+    <p className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-line px-4 py-1.5 text-[11.5px] text-ink-muted" data-testid="notification-severity-summary">
+      <span className="text-ink-subtle">{scope}:</span>
+      {SEVERITY_NAMES.filter((k) => counts[k] > 0).map((k) => (
+        <span key={k} className={cn("inline-flex items-center gap-1 tabular", k === "CRITICAL" && "font-semibold text-danger")} data-severity-count={k}>
+          <span className={cn("size-1.5 rounded-full", SUMMARY_DOT[k])} aria-hidden />
+          {counts[k].toLocaleString("en-IN")} {SEVERITY_LABEL[k]}
+        </span>
+      ))}
+    </p>
   );
 }
 
@@ -325,11 +378,7 @@ function NotificationRow({ n, now, href, canMark, busy, onOpen, onToggleRead }: 
         <span className={cn("min-w-0 flex-1 truncate text-[13px] leading-5 text-ink", unread ? "font-semibold" : "font-normal")} data-testid="notification-title">
           {title}
         </span>
-        {severity ? (
-          <StatusBadge size="sm" tone={severity.tone} className="shrink-0">
-            {severity.label}
-          </StatusBadge>
-        ) : null}
+        {severity ? <SeverityBadge severityName={severity.name} unknown="hide" /> : null}
       </span>
       <span className="mt-1 flex min-w-0 items-baseline gap-3 text-xs leading-[18px]">
         {subtitle ? (
@@ -352,7 +401,7 @@ function NotificationRow({ n, now, href, canMark, busy, onOpen, onToggleRead }: 
   return (
     <li className={cn("flex items-start gap-2 px-3 py-3 transition-colors focus-within:bg-surface-muted", unread ? "bg-brand-tint/30 hover:bg-brand-tint/60" : "bg-popover hover:bg-surface-muted")} data-notification={n.id} data-unread={unread ? "true" : "false"}>
       <span className="flex h-5 w-2 shrink-0 items-center" aria-hidden>
-        {unread ? <span className="size-2 rounded-full bg-brand" data-testid="notification-unread-dot" /> : null}
+        {unread ? <span className={cn("size-2 rounded-full", severity?.name === "CRITICAL" ? "bg-danger" : "bg-brand")} data-testid="notification-unread-dot" /> : null}
       </span>
       {/* Without a reachable destination the item is plain text, not a dead button. */}
       {href ? (

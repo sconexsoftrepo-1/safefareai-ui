@@ -213,10 +213,13 @@ test("age: from createdAt with +05:30 honoured (no 5 h 30 m error)", () => {
   assert.equal(model().notificationAge({ id: 1 }, NOW), null);
 });
 
-test("severity: a subtle badge for Severe / Moderate only", () => {
-  same(model().notificationSeverity({ severity: 1 }), { label: "Severe", tone: "serious" });
-  same(model().notificationSeverity({ severity: 2 }), { label: "Moderate", tone: "warning" });
-  for (const s of [3, 4, undefined, 9]) assert.equal(model().notificationSeverity({ severity: s }), null, String(s));
+test("severity: backend severityName first, numeric fallback for older builds, null stays unclassified", () => {
+  const sev = (n) => model().notificationSeverity(n);
+  same(sev({ severityName: "CRITICAL", severity: 1 }), { name: "CRITICAL", label: "Critical", tone: "danger", source: "name" });
+  same(sev({ severityName: "NOTICE", severity: 3 }).name, "NOTICE", "the name wins over the number");
+  same([1, 2, 3, 4].map((s) => sev({ severity: s }).label), ["Critical", "Moderate", "General", "Notice"], "older payload: mapped from the number");
+  same(sev({ severity: 2 }).source, "number");
+  for (const n of [{ severity: undefined }, { severity: 9 }, { severity: null, severityName: null }, { severity: 1, severityName: null }, { type: "DISPATCH" }]) assert.equal(sev(n), null, JSON.stringify(n));
 });
 
 test("All merge: each id once, newest createdAt first, undated last", () => {
@@ -255,8 +258,10 @@ test("AI card: clean title, 'AP31Z0044 · AI Event', one time line; no terminal,
 test("severity badge only where useful; read vs unread styling", async () => {
   backend({ list: [{ ...ai(), id: 1, read: true, readAt: "2026-11-18T16:00:00+05:30" }, { ...ai(), id: 2, read: false }] });
   await openBell();
-  assert.ok(text(row(9100)).includes("Severe"), "severity 1 badge");
-  assert.ok(!text(row(9101)).includes("General"), "severity 3: no badge");
+  assert.equal(row(9100).querySelector("[data-severity]").getAttribute("data-severity"), "CRITICAL", "severity 1 (older payload): Critical badge");
+  assert.ok(text(row(9100)).includes("Critical"));
+  assert.ok(text(row(9101)).includes("General"), "severity 3: General badge");
+  assert.ok(row(9100).querySelector('[data-testid="notification-unread-dot"]').className.includes("bg-danger"), "critical unread: red dot");
   const u = row(9101);
   assert.equal(u.getAttribute("data-unread"), "true");
   assert.ok(u.querySelector('[data-testid="notification-unread-dot"]'));
@@ -363,4 +368,97 @@ test("source: badge from unreadTotal (never summed), All via mergeNotifications,
   assert.doesNotMatch(nc, /\{n\.body\}/, "body only through the model's fallback");
   assert.doesNotMatch(nc, /setSeeMore|notification-see-more/);
   assert.doesNotMatch(read("components/drive-vision/app-shell/notifications-model.ts"), /formatTripReportTimestamp|trip-report/);
+});
+
+// ── Severity counts (backend build of 2026-12-03) ───────────────────────────
+
+const counts = (CRITICAL, MODERATE, GENERAL, NOTICE) => ({ CRITICAL, MODERATE, GENERAL, NOTICE });
+function severityPoll({ critical = 2, aiCritical = 1, alarmCritical = 1 } = {}) {
+  const p = clone(FIXTURE);
+  p.data.unreadBySeverity = counts(critical, 5, 700, 720 - 705 - critical);
+  p.data.aiEvents.unreadBySeverity = counts(aiCritical, 3, 700, 709 - 703 - aiCritical);
+  p.data.alarm.unreadBySeverity = counts(alarmCritical, 2, 0, 10 - 2 - alarmCritical);
+  p.data.aiEvents.items[0].severityName = "NOTICE";
+  return p;
+}
+async function closeBell() {
+  while (roots.length) {
+    const root = roots.pop();
+    await act(async () => root.unmount());
+  }
+  window.document.body.innerHTML = "";
+}
+
+test("poll model: global and per-tab unreadBySeverity read as sent; an older payload has none (null, not zeros)", () => {
+  const poll = model().readNotificationPoll(severityPoll().data);
+  same(poll.unreadBySeverity, counts(2, 5, 700, 13));
+  assert.equal(Object.values(poll.unreadBySeverity).reduce((a, b) => a + b, 0), poll.unreadTotal, "global breakdown sums to unreadTotal");
+  same(poll.ai.unreadBySeverity, counts(1, 3, 700, 5));
+  same(poll.alarm.unreadBySeverity, counts(1, 2, 0, 7));
+  assert.equal(model().criticalUnread(poll), 2, "critical from the global breakdown, not the tabs or items");
+  const old = model().readNotificationPoll(FIXTURE.data);
+  same([old.unreadBySeverity, old.ai.unreadBySeverity, old.alarm.unreadBySeverity], [null, null, null]);
+  assert.equal(model().criticalUnread(old), null);
+  same(model().readNotificationPoll({ unreadTotal: 3, unreadBySeverity: { CRITICAL: 1, MODERATE: "x" } }).unreadBySeverity, counts(1, 0, 0, 0), "missing / invalid keys read as 0");
+  same(model().severitySummary(poll, "AI_EVENT"), { scope: "AI events", counts: counts(1, 3, 700, 5) });
+  same(model().severitySummary(poll, "ALARM").scope, "Alarms");
+  same(model().severitySummary(poll, "ALL").counts, counts(2, 5, 700, 13));
+  assert.equal(model().severitySummary(old, "ALL"), null);
+  assert.equal(model().severitySummary(poll, "MAINTENANCE"), null);
+});
+
+test("bell: red badge and ring only while critical unread > 0; tab counts turn red per tab; summary per tab", async () => {
+  backend({ poll: severityPoll() });
+  await openBell();
+  const bell = $('[data-testid="notification-bell"]');
+  assert.equal(bell.getAttribute("data-critical"), "true");
+  assert.match(bell.getAttribute("aria-label"), /720 unread, 2 critical/);
+  assert.ok($('[data-testid="notification-badge"]').className.includes("bg-danger"));
+  same($$('[data-testid="notification-tab-count"]').map((s) => s.getAttribute("data-critical")), ["true", "true"]);
+  assert.ok($('[data-testid="notification-severity-summary"]').textContent.startsWith("AI events:"), "the active tab's own breakdown");
+  same($$("[data-severity-count]").map((e) => e.textContent.trim()), ["1 Critical", "3 Moderate", "700 General", "5 Notice"]);
+  assert.equal(row(9101).querySelector("[data-severity]").getAttribute("data-severity"), "NOTICE", "severityName wins over severity 3");
+  await click($('[data-tab="Alarms"]'));
+  assert.ok($('[data-testid="notification-severity-summary"]').textContent.startsWith("Alarms:"));
+  same($$("[data-severity-count]").map((e) => e.textContent.trim()), ["1 Critical", "2 Moderate", "7 Notice"], "zero levels left out");
+});
+
+test("bell: no critical treatment at zero critical, nor for an older payload without counts", async () => {
+  for (const poll of [severityPoll({ critical: 0, aiCritical: 0, alarmCritical: 0 }), FIXTURE]) {
+    backend({ poll });
+    await openBell();
+    assert.equal($('[data-testid="notification-bell"]').getAttribute("data-critical"), "false");
+    assert.ok($('[data-testid="notification-badge"]').className.includes("bg-brand"));
+    assert.ok(!$('[data-testid="notification-badge"]').className.includes("bg-danger"));
+    same($$('[data-testid="notification-tab-count"]').map((s) => s.getAttribute("data-critical")), ["false", "false"]);
+    await closeBell();
+  }
+  assert.equal(toasts.filter((t) => /critical/i.test(t.title)).length, 0);
+});
+
+test("critical toast: once when a later successful poll has more critical; never on the first poll or for the same count", async () => {
+  const seq = [severityPoll({ critical: 2 }), severityPoll({ critical: 2 }), severityPoll({ critical: 3 }), severityPoll({ critical: 3 }), severityPoll({ critical: 1 })];
+  let i = 0;
+  backend({ poll: () => json(200, clone(seq[Math.min(i++, seq.length - 1)])) });
+  await openBell();
+  const critical = () => toasts.filter((t) => /critical/i.test(t.title));
+  assert.equal(critical().length, 0, "first poll: no toast even with 2 critical");
+  const refresh = async () => click(row(9101).querySelector('[data-testid="notification-toggle-read"]'));
+  await refresh(); // 2 → 2
+  assert.equal(critical().length, 0, "same count: no toast");
+  await refresh(); // 2 → 3
+  assert.equal(critical().length, 1);
+  assert.equal(critical()[0].title, "New critical notification");
+  await refresh(); // 3 → 3
+  await refresh(); // 3 → 1
+  assert.equal(critical().length, 1, "no repeat, and a decrease never notifies");
+  assert.ok(writes().every((w) => /^POST \/notifications\/9101\/(read|unread)$/.test(w)), "mark read / unread unchanged");
+});
+
+test("the pure increase rule; no audio; the same single poll", () => {
+  const sev = ui.require("features/drive-vision/utils/severity");
+  same([sev.criticalIncreased(null, 3), sev.criticalIncreased(2, 2), sev.criticalIncreased(2, 3), sev.criticalIncreased(3, 1), sev.criticalIncreased(2, null)], [false, false, true, false, false]);
+  const nc = read("components/drive-vision/app-shell/notification-center.tsx");
+  assert.doesNotMatch(nc, /new Audio|AudioContext/);
+  assert.equal([...nc.matchAll(/usePolledQuery\(/g)].length, 1, "one 5-second poll, no second poller");
 });

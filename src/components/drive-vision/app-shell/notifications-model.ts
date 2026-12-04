@@ -3,7 +3,7 @@ import type { MaintenanceNotification } from "@/features/drive-vision/api/mainte
 import type { NotificationDto, NotificationPollDto, NotificationTabDto } from "@/features/drive-vision/api/types";
 import { alertInstant, alertIso } from "@/features/drive-vision/utils/alert-ist-time";
 import { FLEET_TIME_ZONE, dayKey, formatRelative } from "@/features/drive-vision/utils/format";
-import { severityLabel } from "../alerts/alerts-model";
+import { readSeverityCounts, resolveSeverity, type ResolvedSeverity, type SeverityCounts } from "@/features/drive-vision/utils/severity";
 import { notificationLink } from "./search-model";
 
 /**
@@ -15,21 +15,44 @@ export type NotificationTab = "AI_EVENT" | "ALARM" | "MAINTENANCE" | "ALL";
 
 export interface PollTab {
   unread: number;
+  /** This tab's type only (AI_EVENT or ALARM); null when the backend build doesn't send it yet. */
+  unreadBySeverity: SeverityCounts | null;
   items: NotificationDto[];
 }
 export interface NotificationPoll {
   /** Also counts types with no tab (SENSOR, DISPATCH, LEAVE, SWAP, SHIFT), so it can exceed the two tabs. */
   unreadTotal: number;
+  /** Every unread notification by severity (sums to unreadTotal); null when not sent. Never derived from items or tabs. */
+  unreadBySeverity: SeverityCounts | null;
   ai: PollTab;
   alarm: PollTab;
 }
 
 const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
-const readTab = (t: NotificationTabDto | null | undefined): PollTab => ({ unread: count(t?.unread), items: Array.isArray(t?.items) ? t.items.filter((n) => n && typeof n === "object") : [] });
+const readTab = (t: NotificationTabDto | null | undefined): PollTab => ({
+  unread: count(t?.unread),
+  unreadBySeverity: readSeverityCounts(t?.unreadBySeverity),
+  items: Array.isArray(t?.items) ? t.items.filter((n) => n && typeof n === "object") : [],
+});
 
-/** GET /notifications/poll → what the bell shows. A missing part reads as empty: nothing is invented. Pure: unit-tested. */
+/**
+ * GET /notifications/poll → what the bell shows. A missing part reads as empty, and a missing `unreadBySeverity`
+ * (older backend) reads as null rather than zeros: nothing is invented. Pure: unit-tested.
+ */
 export function readNotificationPoll(dto: NotificationPollDto | null | undefined): NotificationPoll {
-  return { unreadTotal: count(dto?.unreadTotal), ai: readTab(dto?.aiEvents), alarm: readTab(dto?.alarm) };
+  return { unreadTotal: count(dto?.unreadTotal), unreadBySeverity: readSeverityCounts(dto?.unreadBySeverity), ai: readTab(dto?.aiEvents), alarm: readTab(dto?.alarm) };
+}
+
+/** Critical unread across every type (the global breakdown only), or null when the backend sent no breakdown. */
+export function criticalUnread(poll: Pick<NotificationPoll, "unreadBySeverity">): number | null {
+  return poll.unreadBySeverity ? poll.unreadBySeverity.CRITICAL : null;
+}
+
+/** The severity breakdown for the panel's summary line: the active poll tab's own counts, else the global ones. */
+export function severitySummary(poll: NotificationPoll, tab: NotificationTab): { scope: string; counts: SeverityCounts } | null {
+  const counts = tab === "AI_EVENT" ? poll.ai.unreadBySeverity : tab === "ALARM" ? poll.alarm.unreadBySeverity : tab === "MAINTENANCE" ? null : poll.unreadBySeverity;
+  if (!counts || !Object.values(counts).some((v) => v > 0)) return null;
+  return { scope: tab === "AI_EVENT" ? "AI events" : tab === "ALARM" ? "Alarms" : "All unread", counts };
 }
 
 // ── Card presentation (pure: unit-tested) ─────────────────────────────────────
@@ -108,11 +131,12 @@ export function notificationAge(n: NotificationDto, now: Date = new Date()): str
   return created === null ? null : formatRelative(new Date(created), now);
 }
 
-/** A subtle severity badge for Severe (1) and Moderate (2) only; lower levels add no label, to keep cards quiet. */
-export function notificationSeverity(n: NotificationDto): { label: string; tone: "serious" | "warning" } | null {
-  if (n.severity === 1) return { label: severityLabel(1), tone: "serious" };
-  if (n.severity === 2) return { label: severityLabel(2), tone: "warning" };
-  return null;
+/**
+ * The notification's severity from the shared model (backend severityName, numeric fallback). Null when it has none
+ * (e.g. dispatch or leave notices, or an unclassified AI alarm): the card then shows no badge.
+ */
+export function notificationSeverity(n: NotificationDto): ResolvedSeverity | null {
+  return resolveSeverity(n);
 }
 
 /** All tab: one list, each notification id once (first seen wins), newest `createdAt` first; undated rows last. */

@@ -20,10 +20,12 @@ import { DataTable, type DataTableColumn } from "../shared/data-table";
 import { FilterBar, FilterSelect, SegmentedControl } from "../shared/filter-bar";
 import { EmptyState, LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState, DataSourceBadge, DataSourceNotice } from "../shared/api-states";
+import { SeverityBadge } from "../shared/severity-badge";
 import { StatusBadge } from "../shared/status-badge";
+import { SeverityFilter } from "./severity-filter";
 import { EventDetailDrawer } from "./event-detail-drawer";
 import { IncidentsList } from "./incidents";
-import { ALARM_PAGE_SIZE, ALERT_KIND, alarmLabel, alarmQuery, alertsSearch, deviceLabel, parseAlertsView, severityLabel, typeOptions, type AlarmKind, type AlertsTab, type AlertsView } from "./alerts-model";
+import { ALARM_PAGE_SIZE, ALERT_KIND, alarmLabel, alarmQuery, alertsSearch, deviceLabel, parseAlertsView, typeOptions, type AlarmKind, type AlertsTab, type AlertsView } from "./alerts-model";
 
 const KIND_LABEL: Record<AlertsTab, string> = { ai: "AI events", routine: "Routine alarms", incidents: "Incidents" };
 /** For use inside a sentence. */
@@ -66,6 +68,12 @@ export function AlertsPage() {
   const devicesQ = useApiQuery("alerts:devices", () => fleetService.listAllDevices());
   const typesQ = useApiQuery("alerts:alarm-types", () => fleetService.alarmTypes());
   const typeById = useMemo(() => new Map((typesQ.data?.items ?? []).map((t) => [t.id, t])), [typesQ.data]);
+  // Severity applies to the live GET /alerts lists only (the vendor History endpoints have no severity parameter).
+  const severities = feed === null ? (view.severities ?? []) : [];
+  // With a severity filter, the alarm-type picker offers only types of those levels (GET /reference/alarm-types?severity=);
+  // labels everywhere else still come from the full list above.
+  const sevKey = severities.join(",");
+  const typesBySevQ = useApiQuery(sevKey ? `alerts:alarm-types:sev:${sevKey}` : null, () => fleetService.alarmTypes({ severity: severities }));
 
   const items = useMemo(() => listQ.data?.items ?? [], [listQ.data]);
   const total = listQ.data?.total ?? 0;
@@ -83,7 +91,8 @@ export function AlertsPage() {
     if (!feed) refreshLive.current?.();
   };
   const range = resolveDateRange(view.range, now);
-  const filtersActive = view.deviceId !== null || view.typeId !== null;
+  const filtersActive = view.deviceId !== null || view.typeId !== null || severities.length > 0;
+  const clearFilters = () => filter({ deviceId: null, typeId: null, severities: [] });
   const unavailable503 = isApiError(listQ.error) && listQ.error.status === 503;
 
   const deviceOptions = useMemo(() => {
@@ -93,10 +102,11 @@ export function AlertsPage() {
     return [{ value: "all", label: "All devices" }, ...list];
   }, [devicesQ.data, view.deviceId]);
   const alarmTypeOptions = useMemo(() => {
-    const list = typeOptions(typesQ.data?.items ?? []);
-    if (view.typeId !== null && !list.some((o) => o.value === String(view.typeId))) list.unshift({ value: String(view.typeId), label: `Type #${view.typeId}` });
+    const source = sevKey && typesBySevQ.data ? typesBySevQ.data.items : (typesQ.data?.items ?? []);
+    const list = typeOptions(source);
+    if (view.typeId !== null && !list.some((o) => o.value === String(view.typeId))) list.unshift({ value: String(view.typeId), label: typeById.get(view.typeId)?.label || `Type #${view.typeId}` });
     return [{ value: "all", label: "All alarm types" }, ...list];
-  }, [typesQ.data, view.typeId]);
+  }, [typesQ.data, typesBySevQ.data, sevKey, view.typeId, typeById]);
 
   const columns: DataTableColumn<AlarmDto>[] = [
     {
@@ -141,9 +151,8 @@ export function AlertsPage() {
     {
       id: "severity",
       header: "Severity",
-      align: "right",
-      hideBelow: "xl",
-      cell: (a) => (typeof a.severity === "number" ? <span className="text-ink-muted">{severityLabel(a.severity)}</span> : "—"),
+      hideBelow: "md",
+      cell: (a) => <SeverityBadge severityName={a.severityName} severity={a.severity} />,
     },
     {
       id: "status",
@@ -202,9 +211,10 @@ export function AlertsPage() {
           ) : null}
           <FilterSelect label="Time range" value={view.range} onChange={(r: DateRangeKey) => filter({ range: r })} options={DATE_RANGE_OPTIONS} />
           <FilterSelect label="Device" value={view.deviceId === null ? "all" : String(view.deviceId)} onChange={(v) => filter({ deviceId: v === "all" ? null : Number(v) })} options={deviceOptions} className="max-w-56" />
+          {feed === null ? <SeverityFilter value={severities} onChange={(next) => filter({ severities: next })} /> : null}
           <FilterSelect label="Alarm type" value={view.typeId === null ? "all" : String(view.typeId)} onChange={(v) => filter({ typeId: v === "all" ? null : Number(v) })} options={alarmTypeOptions} className="max-w-56" />
           {filtersActive ? (
-            <button type="button" onClick={() => filter({ deviceId: null, typeId: null })} className="inline-flex h-10 items-center gap-1.5 rounded-xl px-2 text-[13px] text-ink-muted hover:text-ink">
+            <button type="button" onClick={clearFilters} className="inline-flex h-10 items-center gap-1.5 rounded-xl px-2 text-[13px] text-ink-muted hover:text-ink">
               <X className="size-3.5" aria-hidden /> Clear filters
             </button>
           ) : null}
@@ -264,7 +274,7 @@ export function AlertsPage() {
             emptyDescription={`The server returned no ${KIND_NOUN[view.kind]} for ${range.label.toLowerCase()}${filtersActive ? " with these filters" : ""}.`}
             emptyAction={
               filtersActive ? (
-                <Button variant="outline" size="sm" onClick={() => filter({ deviceId: null, typeId: null })}>
+                <Button variant="outline" size="sm" onClick={clearFilters}>
                   Clear filters
                 </Button>
               ) : undefined

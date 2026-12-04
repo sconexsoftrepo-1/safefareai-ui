@@ -1,3 +1,5 @@
+import type { SeverityName } from "../utils/severity";
+
 /**
  * Trip report contract — GET /api/v1/reports/trips (operationId `trips`) and GET /api/v1/reports/trips/{tripId}
  * (operationId `trip`), both `report.read`. Field names and types are copied from the Swagger spec saved as
@@ -400,6 +402,8 @@ export interface TripReportAlertRow {
   alarmName?: Maybe<string>;
   kind?: Maybe<string>;
   severity?: Maybe<number>;
+  /** Display value (backend build of 2026-12-03); absent on older builds. */
+  severityName?: Maybe<SeverityName>;
   speedKmh?: Maybe<number>;
   lat?: Maybe<number>;
   lon?: Maybe<number>;

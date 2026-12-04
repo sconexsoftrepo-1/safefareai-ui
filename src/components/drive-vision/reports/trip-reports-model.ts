@@ -4,6 +4,7 @@ import { DAY, startOfFleetDay } from "@/features/drive-vision/utils/time";
 import { tripIstInstant, tripWallClock } from "@/features/drive-vision/utils/trip-ist-time";
 import { dateToIstInput, istInputToDate } from "../trips/track-model";
 import { severityLabel } from "../alerts/alerts-model";
+import { SEVERITY_LABEL, parseSeverityName } from "@/features/drive-vision/utils/severity";
 
 /**
  * Trip Reports (GET /reports/trips, /reports/trips/{tripId}): filter → query, and the formatting rules shared by the
@@ -139,7 +140,15 @@ export const fmtLitres = (v: unknown) => (isNum(v) ? `${fixed(v, 2)} L` : DASH);
 export const fmtText = (v: unknown) => (has(v) ? String(v).trim() : DASH);
 export const fmtId = (v: unknown) => (isNum(v) ? String(Math.round(v)) : DASH);
 export const fmtBool = (v: unknown, yes = "Yes", no = "No") => (v === true ? yes : v === false ? no : DASH);
-export const fmtSeverity = (v: unknown) => (isNum(v) ? `${Math.round(v)} · ${severityLabel(Math.round(v))}` : DASH);
+/**
+ * "1 · Critical": the numeric severity stays first (the report's Severity column remains numeric); the label is the
+ * backend severityName when sent, else the shared numeric mapping. No number → "—" (a name alone never invents one).
+ */
+export const fmtSeverity = (v: unknown, name?: unknown) => {
+  if (!isNum(v)) return DASH;
+  const named = parseSeverityName(name);
+  return `${Math.round(v)} · ${named ? SEVERITY_LABEL[named] : severityLabel(Math.round(v))}`;
+};
 
 /** Seconds → "2 h 05 m 09 s" / "5 m 09 s" / "42 s". Negative → "—". */
 export function fmtDuration(v: unknown): string {
