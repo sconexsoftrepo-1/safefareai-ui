@@ -18,13 +18,12 @@ import { useAccess, useTenantContext } from "@/features/drive-vision/access/use-
 import { reachableHref } from "@/features/drive-vision/access/access-policy";
 import { activityAlertHref } from "./activity-links";
 import { bucketTrend } from "@/features/drive-vision/selectors";
-import { DATE_RANGE_OPTIONS, greeting, resolveDateRange } from "@/features/drive-vision/utils/time";
-import type { DateRangeKey } from "@/features/drive-vision/types";
+import { dayRangeKey, dayRangeLength, dayRangeQuery, dayRangeShort, dayRangeWindow, greeting, type DayRangeValue } from "@/features/drive-vision/utils/time";
 import { formatDateTime, formatKm, formatRelative, formatTime } from "@/features/drive-vision/utils/format";
 import { PageHeader } from "../shared/page-header";
 import { MetricCard } from "../shared/metric-card";
 import { InsetPanel, Panel, PanelHeader, ProgressMeter } from "../shared/panel";
-import { SegmentedControl } from "../shared/filter-bar";
+import { DateRangePicker } from "../shared/date-range-picker";
 import { EmptyState, LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState, DataSourceBadge, DataSourceNotice, apiErrorMeta } from "../shared/api-states";
 import { EASE_OUT } from "../shared/motion";
@@ -80,20 +79,22 @@ export function FleetOverview() {
   const access = useAccess();
   const allTenants = dataScope(access) === "all-tenants";
   const tenantCtx = useTenantContext();
-  const [rangeKey, setRangeKey] = useState<DateRangeKey>("7d");
+  const [rangeValue, setRangeValue] = useState<DayRangeValue>({ preset: "7d" });
   const [trendView, setTrendView] = useState<TrendView>("chart");
   const [now, setNow] = useState(() => new Date());
   const modules = prefs.dashboardModules;
 
-  const range = useMemo(() => resolveDateRange(rangeKey, now), [rangeKey, now]);
-  const from = range.from.toISOString();
-  const to = range.to.toISOString();
+  const range = useMemo(() => dayRangeWindow(rangeValue, now), [rangeValue, now]);
+  const rangeKey = dayRangeKey(rangeValue, now);
+  // [start of From day, start of the day after To day), IST. The vendor-first alarm lists end at `now` while running.
+  const { from, to } = dayRangeQuery(rangeValue, now);
+  const alarmWin = dayRangeQuery(rangeValue, now, { capAtNow: true });
 
   const devicesQ = useApiQuery("overview:devices", () => fleetService.listAllDevices());
   const groupsQ = useApiQuery("overview:groups", () => fleetService.listGroups());
   const realtimeQ = useApiQuery("overview:realtime", () => fleetService.realtime());
-  const aiQ = useApiQuery(`overview:ai:${from}:${to}`, () => fleetService.listAllAlarms("ai", { from, to }));
-  const routineQ = useApiQuery(`overview:routine:${from}:${to}`, () => fleetService.listAllAlarms("routine", { from, to }));
+  const aiQ = useApiQuery(`overview:ai:${alarmWin.from}:${alarmWin.to}`, () => fleetService.listAllAlarms("ai", alarmWin));
+  const routineQ = useApiQuery(`overview:routine:${alarmWin.from}:${alarmWin.to}`, () => fleetService.listAllAlarms("routine", alarmWin));
   // Reminder window from GET /me/preferences; the default is used (and labelled) when it is unavailable.
   const prefsQ = useApiQuery("overview:preferences", () => accountService.preferences());
   const dashQ = useApiQuery("overview:dashboard", () => insightService.overview());
@@ -135,7 +136,9 @@ export function FleetOverview() {
 
   const source = realtimeQ.data?.source ?? devicesQ.data?.source ?? null;
   const updatedAt = realtimeQ.updatedAt;
-  const rangeShort = range.key === "today" ? "today" : range.key === "7d" ? "7 d" : "30 d";
+  const rangeShort = dayRangeShort(rangeValue, now);
+  /** The range for use inside a sentence ("last 7 days", "01 Dec 2026 – 08 Dec 2026"). */
+  const rangeText = range.key === "custom" ? range.label : range.label.toLowerCase();
   const freshStates = (states?.length ?? 0) - stats.staleGps;
   const truncatedNote = [aiQ.data?.truncated ? `first ${aiQ.data.items.length} of ${aiQ.data.total} AI events` : null, routineQ.data?.truncated ? `first ${routineQ.data.items.length} of ${routineQ.data.total} routine alarms` : null]
     .filter(Boolean)
@@ -192,7 +195,7 @@ export function FleetOverview() {
         }
         actions={
           <>
-            <SegmentedControl label="Date range" value={rangeKey} onChange={setRangeKey} options={DATE_RANGE_OPTIONS} />
+            <DateRangePicker size="sm" value={rangeValue} now={now} onChange={setRangeValue} />
             <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing} aria-label="Refresh dashboard data">
               <RefreshCw className={cn(refreshing && "animate-spin")} /> Refresh
             </Button>
@@ -389,7 +392,7 @@ export function FleetOverview() {
             <PanelHeader
               titleId="trend-title"
               title="Fleet activity"
-              description={`AI events and routine alarms · ${range.key === "today" ? "hourly counts today" : `daily counts, ${range.label.toLowerCase()}`}`}
+              description={`AI events and routine alarms · ${range.key === "today" ? "hourly counts today" : `${dayRangeLength(rangeValue, now) === 1 ? "hourly" : "daily"} counts, ${rangeText}`}`}
               action={
                 <>
                   <TrendViewToggle view={trendView} onChange={setTrendView} />
@@ -452,10 +455,10 @@ export function FleetOverview() {
             <h2 id="groups-title" className="text-[18px] font-semibold tracking-[-0.015em] text-ink">
               Fleet groups
             </h2>
-            <p className="text-[13px] text-ink-muted">Devices and events per group · {range.label.toLowerCase()}</p>
+            <p className="text-[13px] text-ink-muted">Devices and events per group · {rangeText}</p>
           </div>
           <Button asChild variant="outline" size="sm">
-            <Link href="/drive-vision/vehicles">
+            <Link href="/drive-vision/vehicle-registry/">
               All vehicles <ArrowUpRight className="size-3.5" aria-hidden />
             </Link>
           </Button>
@@ -480,7 +483,7 @@ export function FleetOverview() {
       <div className="mt-8 grid grid-cols-1 gap-4 @4xl:grid-cols-12">
         {modules.activity ? (
           <Panel aria-labelledby="activity-title" className="@4xl:col-span-7">
-            <PanelHeader titleId="activity-title" title="Recent activity" description={`Latest AI events and routine alarms · ${range.label.toLowerCase()}`} />
+            <PanelHeader titleId="activity-title" title="Recent activity" description={`Latest AI events and routine alarms · ${rangeText}`} />
             {aiQ.error && routineQ.error ? (
               <ApiErrorState
                 error={aiQ.error}
@@ -493,7 +496,7 @@ export function FleetOverview() {
             ) : alarmsLoading || !alarms ? (
               <LoadingSkeleton variant="list" rows={5} />
             ) : (
-              <LiveActivityList alarms={alarms} now={now} hrefFor={(a) => reachableHref(access, activityAlertHref(a, rangeKey))} />
+              <LiveActivityList alarms={alarms} now={now} hrefFor={(a) => reachableHref(access, activityAlertHref(a, rangeValue))} />
             )}
           </Panel>
         ) : null}
@@ -503,7 +506,7 @@ export function FleetOverview() {
         </Panel>
         {modules.mileage ? (
           <Panel aria-labelledby="usage-title" className="@4xl:col-span-12">
-            <PanelHeader titleId="usage-title" title="Daily trend" description={`Trips, distance and alarms per day · ${range.label.toLowerCase()}`} />
+            <PanelHeader titleId="usage-title" title="Daily trend" description={`Trips, distance and alarms per day · ${rangeText}`} />
             {trendsQ.error && !trendsQ.data ? (
               <ApiErrorState error={trendsQ.error} onRetry={trendsQ.refetch} compact />
             ) : !trendsQ.data ? (

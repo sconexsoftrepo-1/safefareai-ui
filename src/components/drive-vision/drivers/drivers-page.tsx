@@ -21,6 +21,8 @@ import { PageHeader } from "../shared/page-header";
 import { Panel } from "../shared/panel";
 import { DataTable, type DataTableColumn } from "../shared/data-table";
 import { FilterBar, FilterSelect, SearchInput, SegmentedControl } from "../shared/filter-bar";
+import { DateRangePicker } from "../shared/date-range-picker";
+import { dayRangeQuery, dayRangeText, type DayRangeValue } from "@/features/drive-vision/utils/time";
 import { LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState } from "../shared/api-states";
 import { DetailRow, SlideOverPanel } from "../shared/slide-over-panel";
@@ -54,7 +56,6 @@ import {
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 350;
-const SCORE_WINDOW_DAYS = 30;
 type Tab = "drivers" | "licences";
 
 function LicenceBadge({ driver }: { driver: DriverDto }) {
@@ -307,13 +308,13 @@ function DriverDrawer({ id, onClose, onEdit, onChanged, onDeleted }: { id: numbe
   const [version, setVersion] = useState(0);
   const detailQ = useApiQuery(id !== null ? `drivers:detail:${id}:${version}` : null, () => operationsService.getDriver(id!));
   const assignQ = useApiQuery(id !== null ? `drivers:assignments:${id}:${version}` : null, () => operationsService.driverAssignments(id!));
-  const [scoreWindow] = useState(() => {
-    const to = new Date();
-    return { from: new Date(to.getTime() - SCORE_WINDOW_DAYS * 86_400_000).toISOString(), to: to.toISOString() };
-  });
+  // Safety score and events share one range: [start of From day, start of the day after To day), IST.
+  const [scoreRange, setScoreRange] = useState<DayRangeValue>({ preset: "30d" });
+  const [scoreNow] = useState(() => new Date());
+  const scoreWindow = dayRangeQuery(scoreRange, scoreNow);
   const safetyAllowed = canViewWidget(useAccess(), "drivers.safety");
-  const scoreQ = useApiQuery(id !== null && safetyAllowed ? `drivers:score:${id}:${scoreWindow.from}` : null, () => insightService.driverScore(id!, scoreWindow));
-  const eventsQ = useApiQuery(id !== null && safetyAllowed ? `drivers:events:${id}:${scoreWindow.from}` : null, () => insightService.driverSafetyEvents(id!, { ...scoreWindow, pageNumber: 1, pageSize: 5 }));
+  const scoreQ = useApiQuery(id !== null && safetyAllowed ? `drivers:score:${id}:${scoreWindow.from}:${scoreWindow.to}` : null, () => insightService.driverScore(id!, scoreWindow));
+  const eventsQ = useApiQuery(id !== null && safetyAllowed ? `drivers:events:${id}:${scoreWindow.from}:${scoreWindow.to}` : null, () => insightService.driverSafetyEvents(id!, { ...scoreWindow, pageNumber: 1, pageSize: 5 }));
   const [pending, setPending] = useState<Pending | null>(null);
   const [assign, setAssign] = useState<AssignForm>(EMPTY_ASSIGN_FORM);
   const [replaceAck, setReplaceAck] = useState(false);
@@ -434,8 +435,9 @@ function DriverDrawer({ id, onClose, onEdit, onChanged, onDeleted }: { id: numbe
 
             <section aria-labelledby="dr-score">
               <h3 id="dr-score" className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold">
-                <ShieldCheck className="size-4 text-brand" aria-hidden /> Safety · last {SCORE_WINDOW_DAYS} days
+                <ShieldCheck className="size-4 text-brand" aria-hidden /> Safety · {dayRangeText(scoreRange, scoreNow)}
               </h3>
+              {can.safety ? <DateRangePicker label="Safety range" size="sm" className="mb-3" value={scoreRange} now={scoreNow} onChange={setScoreRange} /> : null}
               {!can.safety ? (
                 <p className="text-[13px] text-ink-muted">Needs alarm.read to show safety data.</p>
               ) : scoreQ.error ? (

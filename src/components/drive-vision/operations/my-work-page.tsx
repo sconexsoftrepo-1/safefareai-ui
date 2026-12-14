@@ -20,7 +20,9 @@ import { FormField, fieldA11y } from "../shared/form-field";
 import { StatusBadge } from "../shared/status-badge";
 import { toast } from "../shared/toast-provider";
 import { PHONE_PATTERN, type Errors } from "../settings/settings-model";
-import { EMPTY_LEAVE_FORM, leaveRequestBody, validateLeaveForm, windowAround, type LeaveField, type LeaveForm } from "./operations-model";
+import { EMPTY_LEAVE_FORM, leaveRequestBody, validateLeaveForm, type LeaveField, type LeaveForm } from "./operations-model";
+import { DateRangePicker } from "../shared/date-range-picker";
+import { dayRangeQuery, dayRangeText, type DayRangeValue } from "@/features/drive-vision/utils/time";
 import { LeaveFields } from "./workforce-page";
 import { ONE_IN_PROGRESS, START_NEEDS_SHIFT } from "./journey-model";
 import { SECTION_READ, TRIP_ACTIONS, TRIP_OPERATIONS, countByStatus, driverControl, groupByCategory, humanize, leaveCancelBlock, tripActionAvailability, withheldTripReason, type DriverControl, type TripAction } from "./my-work-model";
@@ -54,6 +56,8 @@ export type MyWorkSection = "work" | "shifts" | "leave" | "checklist" | "safety"
 
 /** Keeps forms and lists readable on very wide screens; the shell already provides the page title. */
 const PAGE = "mx-auto w-full max-w-[1120px]";
+/** Each screen's default date range (what it showed before the range picker). */
+const SECTION_RANGE: Record<MyWorkSection, DayRangeValue> = { work: { preset: "next14" }, shifts: { preset: "7d" }, leave: { preset: "7d" }, checklist: { preset: "7d" }, safety: { preset: "30d" }, profile: { preset: "7d" } };
 
 /**
  * Driver self-service on the /driver/* endpoints, one route per menu item
@@ -74,19 +78,26 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
   const [version, setVersion] = useState(0);
   const refresh = () => setVersion((v) => v + 1);
   const [now] = useState(() => new Date());
-  const week = useMemo(() => windowAround(now, 7, 0), [now]);
-  const month = useMemo(() => windowAround(now, 30, 0), [now]);
-  const upcoming = useMemo(() => windowAround(now, 1, 14), [now]);
+  // One range per screen (default: trips next 14 days, shifts and checklists last 7, safety last 30), reset when the
+  // screen changes. Sent as [start of From day, start of the day after To day), IST.
+  const [rangeAt, setRangeAt] = useState<{ section: MyWorkSection; value: DayRangeValue }>(() => ({ section, value: SECTION_RANGE[section] }));
+  const rangeValue = rangeAt.section === section ? rangeAt.value : SECTION_RANGE[section];
+  const setRangeValue = (value: DayRangeValue) => setRangeAt({ section, value });
+  const range = useMemo(() => dayRangeQuery(rangeValue, now), [rangeValue, now]);
+  const rangeText = dayRangeText(rangeValue, now);
+  const rangeCaption = `${rangeText.charAt(0).toUpperCase()}${rangeText.slice(1)}`;
+  const rangeKey = `${range.from}:${range.to}`;
+  const rangePicker = <DateRangePicker label="Date range" size="sm" value={rangeValue} now={now} onChange={setRangeValue} presets={section === "work" ? ["next14", "today", "7d", "30d"] : undefined} />;
 
   const meQ = useApiQuery(canRead ? `me:driver:${version}` : null, () => driverAppService.me());
   // The assignment gives the vehicle used by shift start and checklist submission.
   const assignQ = useApiQuery(on("work", "shifts", "checklist") ? `me:assignment:${version}` : null, () => driverAppService.assignment());
   const shiftQ = useApiQuery(on("work", "shifts") ? `me:shift:${version}` : null, () => driverAppService.currentShift());
-  const dispatchesQ = useApiQuery(on("work") ? `me:dispatches:${version}` : null, () => driverAppService.dispatches({ ...upcoming, pageNumber: 1, pageSize: 20 }));
-  const hoursQ = useApiQuery(on("shifts") ? `me:hours:${version}` : null, () => driverAppService.workingHours(week));
+  const dispatchesQ = useApiQuery(on("work") ? `me:dispatches:${rangeKey}:${version}` : null, () => driverAppService.dispatches({ ...range, pageNumber: 1, pageSize: 20 }));
+  const hoursQ = useApiQuery(on("shifts") ? `me:hours:${rangeKey}:${version}` : null, () => driverAppService.workingHours(range));
   const leaveQ = useApiQuery(on("leave") ? `me:leave:${version}` : null, () => driverAppService.leave({ pageNumber: 1, pageSize: 20 }));
-  const scoreQ = useApiQuery(on("safety") ? `me:score` : null, () => driverAppService.safetyScore(month));
-  const eventsQ = useApiQuery(on("safety") ? `me:events` : null, () => driverAppService.safetyEvents({ ...month, pageNumber: 1, pageSize: 10 }));
+  const scoreQ = useApiQuery(on("safety") ? `me:score:${rangeKey}` : null, () => driverAppService.safetyScore(range));
+  const eventsQ = useApiQuery(on("safety") ? `me:events:${rangeKey}` : null, () => driverAppService.safetyEvents({ ...range, pageNumber: 1, pageSize: 10 }));
   // Template is shown on the checklist screen and reused by the submit form (one request).
   const templateQ = useApiQuery(on("checklist") ? "me:checklist-template" : null, () => driverAppService.checklistTemplate());
 
@@ -358,13 +369,13 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
           )}
 
           <Panel aria-labelledby="mw-trips" className="overflow-hidden">
-            <PanelHeader titleId="mw-trips" title="Upcoming trips" description="Dispatched to you · next 14 days. The server decides which actions apply to each trip." />
+            <PanelHeader titleId="mw-trips" title={rangeValue.preset === "next14" ? "Upcoming trips" : "Trips"} description={`Dispatched to you · ${rangeText}. The server decides which actions apply to each trip.`} action={rangePicker} />
             {dispatchesQ.error ? (
               <ApiErrorState error={dispatchesQ.error} onRetry={dispatchesQ.refetch} compact />
             ) : !dispatchesQ.data ? (
               <LoadingSkeleton variant="list" rows={3} />
             ) : dispatchesQ.data.items.length === 0 ? (
-              <EmptyState icon={CalendarCheck2} title="No trips in the next 14 days" description="New dispatches will show up here." className="py-8" />
+              <EmptyState icon={CalendarCheck2} title={`No trips · ${rangeText}`} description="New dispatches will show up here." className="py-8" />
             ) : (
               <ul className="mt-2 divide-y divide-line px-5 pb-2">
                 {dispatchesQ.data.items.map((d) => (
@@ -380,6 +391,8 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
       ) : null}
 
       {/* ── My Shifts: current shift + action, working-hours summary, recent shifts ─── */}
+      {on("shifts", "checklist", "safety") ? <div className="mb-4 flex justify-end">{rangePicker}</div> : null}
+
       {on("shifts") ? (
         <div className="grid grid-cols-1 gap-4 @3xl:grid-cols-2">
           <Panel aria-labelledby="mw-shift" className="flex flex-col p-5">
@@ -450,7 +463,7 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
 
           <Panel aria-labelledby="mw-hours" className="p-5">
             <h2 id="mw-hours" className="mb-3 text-[16px] font-semibold text-ink">
-              Working hours <span className="font-normal text-ink-muted">· last 7 days</span>
+              Working hours <span className="font-normal text-ink-muted">· {rangeText}</span>
             </h2>
             {hoursQ.error && !hoursQ.data ? (
               <ApiErrorState error={hoursQ.error} onRetry={hoursQ.refetch} compact />
@@ -474,11 +487,11 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
           </Panel>
 
           <Panel aria-labelledby="mw-recent-shifts" className="@3xl:col-span-2">
-            <PanelHeader titleId="mw-recent-shifts" title="Recent shifts" description="Last 7 days, as recorded by the server" />
+            <PanelHeader titleId="mw-recent-shifts" title="Shifts" description={`${rangeCaption}, as recorded by the server`} />
             {hoursQ.error && !hoursQ.data ? null : !hoursQ.data ? (
               <LoadingSkeleton variant="list" rows={3} />
             ) : (hoursQ.data.shifts ?? []).length === 0 ? (
-              <EmptyState icon={Clock} title="No shifts in the last 7 days" description="Shifts you start and end appear here." className="py-8" />
+              <EmptyState icon={Clock} title={`No shifts · ${rangeText}`} description="Shifts you start and end appear here." className="py-8" />
             ) : (
               <ul className="mt-1 divide-y divide-line px-5 pb-2">
                 {(hoursQ.data.shifts ?? []).map((s, i) => (
@@ -575,8 +588,8 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
             </div>
           </Panel>
           <Panel aria-labelledby="mw-check-history">
-            <PanelHeader titleId="mw-check-history" title="Recent submissions" description="Last 7 days" />
-            <ChecklistHistory version={version} range={week} />
+            <PanelHeader titleId="mw-check-history" title="Submissions" description={rangeCaption} />
+            <ChecklistHistory version={version} range={range} />
           </Panel>
         </div>
       ) : null}
@@ -588,13 +601,13 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
             <h2 id="mw-safety" className="mb-1 text-[16px] font-semibold text-ink">
               Safety score
             </h2>
-            <p className="mb-4 text-[12.5px] text-ink-muted">Last 30 days</p>
+            <p className="mb-4 text-[12.5px] text-ink-muted">{rangeCaption}</p>
             {scoreQ.error ? (
               <ApiErrorState error={scoreQ.error} onRetry={scoreQ.refetch} compact />
             ) : !scoreQ.data ? (
               <LoadingSkeleton variant="list" rows={3} />
             ) : !score ? (
-              <EmptyState icon={ShieldCheck} title="No score for this period" description="The server returned no safety score for the last 30 days." className="py-6" />
+              <EmptyState icon={ShieldCheck} title="No score for this period" description={`The server returned no safety score for ${rangeText}.`} className="py-6" />
             ) : (
               <>
                 <div className="flex items-end gap-3">
@@ -635,13 +648,13 @@ export function MyWorkPage({ section = "work" }: { section?: MyWorkSection }) {
             )}
           </Panel>
           <Panel aria-labelledby="mw-safety-events" className="@3xl:col-span-2">
-            <PanelHeader titleId="mw-safety-events" title="Recent safety events" description={eventsQ.data ? `${formatNumber(eventsQ.data.total)} in the last 30 days${eventsQ.data.total > eventsQ.data.items.length ? ` · latest ${eventsQ.data.items.length} shown` : ""}` : "Last 30 days"} />
+            <PanelHeader titleId="mw-safety-events" title="Recent safety events" description={eventsQ.data ? `${formatNumber(eventsQ.data.total)} · ${rangeText}${eventsQ.data.total > eventsQ.data.items.length ? ` · latest ${eventsQ.data.items.length} shown` : ""}` : rangeCaption} />
             {eventsQ.error ? (
               <ApiErrorState error={eventsQ.error} onRetry={eventsQ.refetch} compact />
             ) : !eventsQ.data ? (
               <LoadingSkeleton variant="list" rows={3} />
             ) : eventsQ.data.items.length === 0 ? (
-              <EmptyState icon={ShieldCheck} title="No safety events" description="No events were recorded for you in the last 30 days." className="py-8" />
+              <EmptyState icon={ShieldCheck} title="No safety events" description={`No events were recorded for you · ${rangeText}.`} className="py-8" />
             ) : (
               <ul className="mt-1 divide-y divide-line px-5 pb-2">
                 {eventsQ.data.items.map((e, i) => (
@@ -788,10 +801,10 @@ function ChecklistGroups({ items }: { items: (ChecklistItem & { key: string })[]
 }
 
 function ChecklistHistory({ version, range }: { version: number; range: { from: string; to: string } }) {
-  const q = useApiQuery(`me:checklists:${version}`, () => driverAppService.checklists({ ...range, pageNumber: 1, pageSize: 5 }));
+  const q = useApiQuery(`me:checklists:${range.from}:${range.to}:${version}`, () => driverAppService.checklists({ ...range, pageNumber: 1, pageSize: 5 }));
   if (q.error) return <ApiErrorState error={q.error} onRetry={q.refetch} compact />;
   if (!q.data) return <LoadingSkeleton variant="list" rows={2} />;
-  if (q.data.items.length === 0) return <EmptyState icon={ClipboardCheck} title="No submissions yet" description="Checklists you submit in the last 7 days appear here." className="py-8" />;
+  if (q.data.items.length === 0) return <EmptyState icon={ClipboardCheck} title="No submissions yet" description="Checklists you submit in this date range appear here." className="py-8" />;
   return (
     <ul className="mt-1 divide-y divide-line px-5 pb-2 text-[13px]">
       {q.data.items.map((c) => (

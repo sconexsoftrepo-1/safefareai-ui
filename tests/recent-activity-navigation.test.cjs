@@ -92,42 +92,50 @@ test.afterEach(async () => {
 
 // ── Link ─────────────────────────────────────────────────────────────────────
 
+const D7 = { preset: "7d" };
+
 test("RA link: AI event → AI Events tab, routine alarm → Routine alarms tab; the alert's own id, the vehicle and the range are in the URL", () => {
   const { activityAlertHref } = links();
-  assert.equal(activityAlertHref({ id: 837, kind: "ai", deviceId: 1215 }, "7d"), "/drive-vision/alerts?device=1215&alarm=837", "AI is the page's default tab");
-  assert.equal(activityAlertHref({ id: 912, kind: "routine", deviceId: 1215 }, "today"), "/drive-vision/alerts?kind=routine&range=today&device=1215&alarm=912");
-  const ai = alertsModel().parseAlertsView(new URL("http://x" + activityAlertHref({ id: 837, kind: "ai", deviceId: 1215 }, "30d")).searchParams);
+  assert.equal(activityAlertHref({ id: 837, kind: "ai", deviceId: 1215 }, D7), "/drive-vision/alerts?device=1215&alarm=837", "AI is the page's default tab");
+  assert.equal(activityAlertHref({ id: 912, kind: "routine", deviceId: 1215 }, { preset: "today" }), "/drive-vision/alerts?kind=routine&range=today&device=1215&alarm=912");
+  const ai = alertsModel().parseAlertsView(new URL("http://x" + activityAlertHref({ id: 837, kind: "ai", deviceId: 1215 }, { preset: "30d" })).searchParams);
   same(ai, { kind: "ai", range: "30d", deviceId: 1215, typeId: null, page: 1, alarmId: 837, history: false });
-  const routine = alertsModel().parseAlertsView(new URL("http://x" + activityAlertHref({ id: 912, kind: "routine", deviceId: 7 }, "7d")).searchParams);
+  const custom = activityAlertHref({ id: 837, kind: "ai", deviceId: 1215 }, { preset: "custom", fromDate: "2026-12-01", toDate: "2026-12-05" });
+  assert.equal(custom, "/drive-vision/alerts?range=custom&from=2026-12-01&to=2026-12-05&device=1215&alarm=837", "custom days carried to Alerts");
+  same(alertsModel().parseAlertsView(new URL("http://x" + custom).searchParams).days, { fromDate: "2026-12-01", toDate: "2026-12-05" });
+  const routine = alertsModel().parseAlertsView(new URL("http://x" + activityAlertHref({ id: 912, kind: "routine", deviceId: 7 }, D7)).searchParams);
   same([routine.kind, routine.alarmId, routine.deviceId, routine.history], ["routine", 912, 7, false], "the Live list, whose drawer opens the id with GET /alerts/{id}");
 });
 
 test("RA link: no usable id → no link (never matched by title or vehicle); a missing device just isn't filtered", () => {
   const { activityAlertHref } = links();
-  for (const id of [undefined, null, 0, -1, 1.5, "837", Number.NaN]) assert.equal(activityAlertHref({ id, kind: "ai", deviceId: 1215 }, "7d"), null, String(id));
-  assert.equal(activityAlertHref({ id: 837, kind: "ai" }, "7d"), "/drive-vision/alerts?alarm=837");
-  assert.equal(activityAlertHref({ id: 837, kind: "other", deviceId: 1 }, "7d"), null);
+  for (const id of [undefined, null, 0, -1, 1.5, "837", Number.NaN]) assert.equal(activityAlertHref({ id, kind: "ai", deviceId: 1215 }, D7), null, String(id));
+  assert.equal(activityAlertHref({ id: 837, kind: "ai" }, D7), "/drive-vision/alerts?alarm=837");
+  assert.equal(activityAlertHref({ id: 837, kind: "other", deviceId: 1 }, D7), null);
   assert.doesNotMatch(read("components/drive-vision/dashboard/activity-links.ts"), /alarmName|deviceName|terminalNo/, "only the id identifies the alert");
 });
 
 test("RA access: the Overview only links when the user can open Alerts & Events (existing reachableHref)", () => {
   const ov = read("components/drive-vision/dashboard/fleet-overview.tsx");
-  assert.match(ov, /<LiveActivityList alarms=\{alarms\} now=\{now\} hrefFor=\{\(a\) => reachableHref\(access, activityAlertHref\(a, rangeKey\)\)\} \/>/);
-  assert.match(read("components/drive-vision/vehicles/vehicle-detail.tsx"), /<LiveActivityList alarms=\{alarms\} now=\{now\} \/>/, "the vehicle page's list is unchanged (no links)");
+  assert.match(ov, /<LiveActivityList alarms=\{alarms\} now=\{now\} hrefFor=\{\(a\) => reachableHref\(access, activityAlertHref\(a, rangeValue\)\)\} \/>/);
+  const vehicle = read("components/drive-vision/vehicles/vehicle-detail.tsx");
+  assert.match(vehicle, /<LiveActivityList alarms=\{alarms\} now=\{now\} hrefFor=\{\(a\) => reachableHref\(access, activityAlertHref\(a, EVENT_RANGE\)\)\} \/>/, "vehicle Recent events: same link and access check as the Overview");
+  assert.match(vehicle, /const EVENT_RANGE: DayRangeValue = \{ preset: "7d" \};/, "the card's fixed 7-day window is carried into the link");
+  assert.doesNotMatch(vehicle, /DateRangePicker/, "no date filter on the vehicle's Recent events card");
 });
 
 // ── Recent activity rows ─────────────────────────────────────────────────────
 
 const ACTIVITY = [
-  { id: 837, kind: "ai", deviceId: 1215, deviceName: "AP29Z0001", alarmTypeId: 208, alarmName: "Pedestrian Collision", speedKmh: 42, handlingStatus: "NEW", alarmTime: "2026-11-11T04:20:54Z" },
+  { id: 837, kind: "ai", deviceId: 1215, deviceName: "AP29Z0001", alarmTypeId: 208, alarmName: "Pedestrian Collision", speedKmh: 42, severity: 2, handlingStatus: "NEW", alarmTime: "2026-11-11T04:20:54Z" },
   { id: 912, kind: "routine", deviceId: 1215, deviceName: "AP29Z0001", alarmTypeId: 1, alarmName: "Overspeed", handlingStatus: "NEW", alarmTime: "2026-11-11T04:00:00Z" },
   { kind: "ai", deviceId: 1215, deviceName: "AP29Z0001", alarmName: "No id", alarmTime: "2026-11-11T03:00:00Z" },
 ];
 const NOW = new Date("2026-11-11T05:20:54Z");
 const list = (props) => React.createElement(ui.require("components/drive-vision/dashboard/live-activity-list").LiveActivityList, { alarms: ACTIVITY, now: NOW, ...props });
 
-test("RA rows: each whole row is one link to its alert, with the same content (title, vehicle, speed, type, NEW, relative time)", async () => {
-  const href = (a) => links().activityAlertHref(a, "7d");
+test("RA rows: each whole row is one link to its alert, with the same content (title, vehicle, speed, type, severity, relative time; no NEW badge)", async () => {
+  const href = (a) => links().activityAlertHref(a, D7);
   const host = await render(list({ hrefFor: href }));
   const rows = [...host.querySelectorAll("li")];
   assert.equal(rows.length, 3);
@@ -135,21 +143,35 @@ test("RA rows: each whole row is one link to its alert, with the same content (t
   assert.equal(a.getAttribute("href"), "/drive-vision/alerts?device=1215&alarm=837");
   assert.equal(rows[1].querySelector("a").getAttribute("href"), "/drive-vision/alerts?kind=routine&device=1215&alarm=912");
   assert.equal(rows[0].children.length, 1, "the link is the whole row");
-  same([a.textContent.includes("Pedestrian Collision"), a.textContent.includes("AP29Z0001 · 42 km/h · AI event"), a.textContent.includes("NEW"), a.textContent.includes("1 h ago")], [true, true, true, true]);
+  same([a.textContent.includes("Pedestrian Collision"), a.textContent.includes("AP29Z0001 · 42 km/h · AI event"), a.textContent.includes("Moderate"), a.textContent.includes("1 h ago")], [true, true, true, true]);
+  assert.ok(!host.textContent.includes("NEW"), "the handling status (NEW) is not shown in these rows");
+  const side = a.lastElementChild;
+  same([...side.children].map((c) => (c.tagName === "TIME" ? "time" : c.textContent)), ["Moderate", "time"], "right column: severity above the time");
   assert.ok(rows[1].textContent.includes("AP29Z0001 · Routine alarm"));
   assert.equal(rows[2].querySelector("a"), null, "a record without an id stays a plain row");
 });
 
+test("RA vehicle Recent events: each event links to its own alert (id, feed tab, vehicle), full text on hover", async () => {
+  const host = await render(list({ hrefFor: (a) => links().activityAlertHref(a, D7) }));
+  const hrefs = [...host.querySelectorAll("a[data-testid='activity-link']")].map((a) => new URL("http://x" + a.getAttribute("href")).searchParams);
+  same(hrefs.map((q) => [q.get("kind"), q.get("alarm"), q.get("device")]), [[null, "837", "1215"], ["routine", "912", "1215"]], "AI → AI tab (default), routine → Routine tab; each its own id");
+  const view = alertsModel().parseAlertsView(hrefs[1]);
+  same([view.kind, view.alarmId, view.deviceId, view.range], ["routine", 912, 1215, "7d"], "Alerts opens that exact alert's drawer (GET /alerts/{id})");
+  const row = host.querySelector("a[data-testid='activity-link']");
+  same([...row.querySelectorAll("span[title]")].map((s) => s.getAttribute("title")), ["Pedestrian Collision", "AP29Z0001 · 42 km/h · AI event"]);
+  assert.equal(row.querySelectorAll("a, button").length, 0, "nothing inside the row competes with the row link");
+});
+
 test("RA rows: keyboard and pointer — a real link (Tab + Enter), pointer cursor, subtle hover and a visible focus ring; layout classes kept", async () => {
-  const host = await render(list({ hrefFor: (a) => links().activityAlertHref(a, "7d") }));
+  const host = await render(list({ hrefFor: (a) => links().activityAlertHref(a, D7) }));
   const a = host.querySelector("a[data-testid='activity-link']");
   assert.equal(a.tagName, "A", "native link: focusable, Enter activates, Back works (Next Link pushes a history entry)");
   assert.equal(a.getAttribute("tabindex"), null, "no tabindex hacks");
-  for (const cls of ["cursor-pointer", "hover:bg-surface-muted", "focus-visible:ring-[3px]", "focus-visible:ring-brand/30", "focus-visible:outline-none", "flex", "items-center", "gap-3", "rounded-xl", "px-2", "py-2.5"]) assert.ok(a.classList.contains(cls), cls);
+  for (const cls of ["cursor-pointer", "hover:bg-surface-muted", "focus-visible:ring-[3px]", "focus-visible:ring-brand/30", "focus-visible:outline-none", "flex", "items-center", "gap-3", "rounded-xl", "px-2", "py-2"]) assert.ok(a.classList.contains(cls), cls);
   assert.match(a.getAttribute("title"), /Open this AI event in Alerts & Events/);
   const plain = await render(list({}));
   assert.equal(plain.querySelectorAll("a").length, 0, "without hrefFor nothing is clickable (vehicle page)");
-  assert.equal(plain.querySelector("li > div").className, "flex items-center gap-3 rounded-xl px-2 py-2.5", "same row styling as before");
+  assert.equal(plain.querySelector("li > div").className, "flex items-center gap-3 rounded-xl px-2 py-2", "same row styling as the linked rows (compact)");
 });
 
 // ── Destination: Alerts & Events live list + drawer ──────────────────────────

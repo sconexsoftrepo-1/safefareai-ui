@@ -131,9 +131,10 @@ test("geofence binding and colour", () => {
 // ── Reports ─────────────────────────────────────────────────────────────────
 
 test("report queries: mileage unpaged, others paged; device filter optional", () => {
-  const range = { from: new Date("2026-10-20T00:00:00Z"), to: new Date("2026-10-27T00:00:00Z") };
-  same(reports.reportQuery("mileage", range, null, 3), { from: "2026-10-20T00:00:00.000Z", to: "2026-10-27T00:00:00.000Z" });
-  same(reports.reportQuery("driving", range, 7, 2), { from: "2026-10-20T00:00:00.000Z", to: "2026-10-27T00:00:00.000Z", deviceIds: [7], pageNumber: 2, pageSize: 20 });
+  // The window comes from dayRangeQuery: IST calendar-day bounds, passed through unchanged.
+  const range = { from: "2026-10-20T00:00:00+05:30", to: "2026-10-27T00:00:00+05:30" };
+  same(reports.reportQuery("mileage", range, null, 3), { from: "2026-10-20T00:00:00+05:30", to: "2026-10-27T00:00:00+05:30" });
+  same(reports.reportQuery("driving", range, 7, 2), { from: "2026-10-20T00:00:00+05:30", to: "2026-10-27T00:00:00+05:30", deviceIds: [7], pageNumber: 2, pageSize: 20 });
   same(reports.mileageTotal([{ distanceKm: 1.25 }, { distanceKm: 2 }, {}, { distanceKm: NaN }]), { km: 3.3, missing: 2 });
   assert.equal(reports.safeHttpUrl("https://cdn.safefare.test/x.jpg"), "https://cdn.safefare.test/x.jpg");
   assert.equal(reports.safeHttpUrl("http://185.193.19.156:9096/files/1.mp4"), "http://185.193.19.156:9096/files/1.mp4");

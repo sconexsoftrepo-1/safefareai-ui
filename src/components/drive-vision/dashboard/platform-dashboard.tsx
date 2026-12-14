@@ -12,14 +12,13 @@ import { insightService } from "@/features/drive-vision/api/insight-service";
 import { fleetService } from "@/features/drive-vision/api/fleet-service";
 import { platformService } from "@/features/drive-vision/api/platform-service";
 import type { AlertRow, TenantDto } from "@/features/drive-vision/api/types";
-import type { DateRangeKey } from "@/features/drive-vision/types";
-import { DATE_RANGE_OPTIONS, resolveDateRange } from "@/features/drive-vision/utils/time";
+import { dayRangeQuery, dayRangeText, dayRangeShort, type DayRangeValue } from "@/features/drive-vision/utils/time";
 import { formatNumber, formatTime } from "@/features/drive-vision/utils/format";
 import { useApiQuery, type ApiQuery } from "@/features/drive-vision/hooks/use-api-query";
 import { PageHeader } from "../shared/page-header";
 import { MetricCard } from "../shared/metric-card";
 import { Panel, PanelHeader, ProgressMeter } from "../shared/panel";
-import { SegmentedControl } from "../shared/filter-bar";
+import { DateRangePicker } from "../shared/date-range-picker";
 import { EmptyState, LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState, DataSourceNotice, UnavailableState } from "../shared/api-states";
 import { SeverityBadge } from "../shared/severity-badge";
@@ -78,11 +77,11 @@ export function PlatformDashboard() {
   const tenantCtx = useTenantContext();
   // Fleet widgets follow the tenant context (header on TENANT_SCOPED requests); the tenant list never does.
   const where = scope === "all-tenants" ? "all tenants" : (tenantCtx.selectedTenantName ?? tenantCtx.selectedTenantCode ?? "the selected tenant");
-  const [rangeKey, setRangeKey] = useState<DateRangeKey>("7d");
+  const [rangeValue, setRangeValue] = useState<DayRangeValue>({ preset: "7d" });
   const [now, setNow] = useState(() => new Date());
-  const range = useMemo(() => resolveDateRange(rangeKey, now), [rangeKey, now]);
-  const from = range.from.toISOString();
-  const to = range.to.toISOString();
+  // [start of From day, start of the day after To day), IST.
+  const { from, to } = dayRangeQuery(rangeValue, now);
+  const rangeText = dayRangeText(rangeValue, now);
 
   const can = {
     tenants: canViewWidget(access, "platform.tenants"),
@@ -108,7 +107,7 @@ export function PlatformDashboard() {
   const health = overview?.health;
   const safety = safetyQ.data?.data;
   const severities = severityRows(safety?.bySeverity);
-  const rangeShort = range.key === "today" ? "today" : range.key === "7d" ? "7 d" : "30 d";
+  const rangeShort = dayRangeShort(rangeValue, now);
 
   const queries = [tenantsQ, groupsQ, overviewQ, statusQ, trendsQ, safetyQ];
   const refreshing = queries.some((q) => q.refreshing);
@@ -180,7 +179,7 @@ export function PlatformDashboard() {
         }
         actions={
           <>
-            <SegmentedControl label="Date range" value={rangeKey} onChange={setRangeKey} options={DATE_RANGE_OPTIONS} />
+            <DateRangePicker size="sm" value={rangeValue} now={now} onChange={setRangeValue} />
             <Button variant="outline" size="sm" onClick={refresh} disabled={refreshing} aria-label="Refresh platform data">
               <RefreshCw className={cn(refreshing && "animate-spin")} /> Refresh
             </Button>
@@ -213,7 +212,7 @@ export function PlatformDashboard() {
       <div className="mt-4 grid grid-cols-1 gap-4 @4xl:grid-cols-12">
         {/* Alarm and trip trend */}
         <Panel aria-labelledby="pf-trend" className="@4xl:col-span-8">
-          <PanelHeader titleId="pf-trend" title="Fleet activity" description={`Trips, distance and alarms per day · ${where} · ${range.label.toLowerCase()}`} />
+          <PanelHeader titleId="pf-trend" title="Fleet activity" description={`Trips, distance and alarms per day · ${where} · ${rangeText}`} />
           <StaleNotice query={trendsQ} />
           <WidgetBody allowed={can.fleet} widget="dashboard.fleet" query={trendsQ} skeleton="chart">
             {() => <DailyTrendPanel rows={trend} />}
@@ -292,7 +291,7 @@ export function PlatformDashboard() {
 
         {/* D. Alerts and AI events */}
         <Panel aria-labelledby="pf-safety" className="flex flex-col @4xl:col-span-5">
-          <PanelHeader titleId="pf-safety" title="Alerts & AI events" description={`${where.charAt(0).toUpperCase()}${where.slice(1)} · ${range.label.toLowerCase()}`} />
+          <PanelHeader titleId="pf-safety" title="Alerts & AI events" description={`${where.charAt(0).toUpperCase()}${where.slice(1)} · ${rangeText}`} />
           <StaleNotice query={safetyQ} />
           <WidgetBody allowed={can.safety} widget="dashboard.safety" query={safetyQ}>
             {() => (

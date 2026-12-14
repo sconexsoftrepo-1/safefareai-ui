@@ -1,21 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Activity, CheckCircle2, Clock, RefreshCw, ShieldAlert, Siren } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { insightService } from "@/features/drive-vision/api/insight-service";
 import type { KeyedCount, RankedEntity, ScoreDto } from "@/features/drive-vision/api/types";
 import { useApiQuery } from "@/features/drive-vision/hooks/use-api-query";
-import type { DateRangeKey } from "@/features/drive-vision/types";
-import { DATE_RANGE_OPTIONS, resolveDateRange } from "@/features/drive-vision/utils/time";
+import { dayRangeQuery, dayRangeText, type DayRangeValue } from "@/features/drive-vision/utils/time";
 import { formatKm, formatNumber, formatShortDate } from "@/features/drive-vision/utils/format";
 import { vehicleDetailHref } from "@/features/drive-vision/access/access-policy";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "../shared/page-header";
 import { Panel, PanelHeader } from "../shared/panel";
 import { SegmentedControl } from "../shared/filter-bar";
+import { DateRangePicker } from "../shared/date-range-picker";
 import { EmptyState, LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState, DataSourceBadge } from "../shared/api-states";
 import { MetricCard } from "../shared/metric-card";
@@ -79,12 +79,12 @@ function RankedList({ rows, hrefFor, empty }: { rows: RankedEntity[] | undefined
  * is calculated in the browser — missing values show "—".
  */
 export function SafetyAnalytics() {
-  const [rangeKey, setRangeKey] = useState<DateRangeKey>("30d");
+  const [rangeValue, setRangeValue] = useState<DayRangeValue>({ preset: "30d" });
   const [scoreView, setScoreView] = useState<"drivers" | "vehicles">("drivers");
   const [scorePage, setScorePage] = useState(1);
   const [now, setNow] = useState(() => new Date());
-  const range = useMemo(() => resolveDateRange(rangeKey, now), [rangeKey, now]);
-  const win = { from: range.from.toISOString(), to: range.to.toISOString() };
+  // [start of From day, start of the day after To day), IST — the same window for analytics and scores.
+  const win = dayRangeQuery(rangeValue, now);
 
   const analyticsQ = useApiQuery(`safety:analytics:${win.from}:${win.to}`, () => insightService.safetyAnalytics(win));
   const scoresQ = useApiQuery(`safety:scores:${scoreView}:${win.from}:${win.to}:${scorePage}`, () => insightService.scores(scoreView, { ...win, pageNumber: scorePage, pageSize: SCORE_PAGE }));
@@ -132,12 +132,12 @@ export function SafetyAnalytics() {
         description={
           <span className="flex flex-wrap items-center gap-2">
             <DataSourceBadge source={analyticsQ.data?.source} />
-            <span>Scores and grades are computed by the SafeFare server · {range.label.toLowerCase()}</span>
+            <span>Scores and grades are computed by the SafeFare server · {dayRangeText(rangeValue, now)}</span>
           </span>
         }
         actions={
           <>
-            <SegmentedControl label="Date range" value={rangeKey} onChange={(v) => (setRangeKey(v), setScorePage(1))} options={DATE_RANGE_OPTIONS} />
+            <DateRangePicker size="sm" value={rangeValue} now={now} onChange={(v) => (setRangeValue(v), setScorePage(1))} />
             <Button variant="outline" size="sm" onClick={() => (setNow(new Date()), analyticsQ.refetch(), scoresQ.refetch())} disabled={analyticsQ.loading}>
               <RefreshCw className={cn(analyticsQ.refreshing && "animate-spin")} /> Refresh
             </Button>

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { CalendarClock, CheckCircle2, CircleX, Navigation, Pencil, Plus, RefreshCw, Repeat2, Route as RouteIcon, ShieldQuestion, TriangleAlert } from "lucide-react";
+import { CheckCircle2, CircleX, Navigation, Pencil, Plus, RefreshCw, Repeat2, Route as RouteIcon, ShieldQuestion, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,7 +13,8 @@ import type { DispatchCheck, DispatchDto, DispatchListQuery, SwapRequestDto } fr
 import { DISPATCH_STATUSES } from "@/features/drive-vision/api/types";
 import { useApiQuery } from "@/features/drive-vision/hooks/use-api-query";
 import { formatDateTime, formatNumber, formatSeconds } from "@/features/drive-vision/utils/format";
-import { fleetDayRange } from "@/features/drive-vision/utils/time";
+import { dayRangeQuery, dayRangeText, type DayRangePreset, type DayRangeValue } from "@/features/drive-vision/utils/time";
+import { DateRangePicker } from "../shared/date-range-picker";
 import { PageHeader } from "../shared/page-header";
 import { Panel } from "../shared/panel";
 import { DataTable, type DataTableColumn } from "../shared/data-table";
@@ -27,7 +28,6 @@ import { StatusBadge } from "../shared/status-badge";
 import { toast } from "../shared/toast-provider";
 import { useActionGate, useCan } from "@/features/drive-vision/access/use-access";
 import { TenantRequiredButton } from "../shared/tenant-required";
-import { windowAround } from "./operations-model";
 import { usePickers } from "./use-pickers";
 import { IN_PROGRESS_MESSAGE, dispatchSwapState } from "./leave-swap-workflow";
 import { JourneyWorkspace } from "./journey-workspace";
@@ -38,8 +38,8 @@ import { formatMeters } from "../map/route-planner";
 
 const PAGE_SIZE = 20;
 type Tab = "dispatches" | "conflicts" | "swaps" | "review";
-type Window = "upcoming" | "recent" | "all" | "custom";
-const WINDOWS: Record<"upcoming" | "recent", [number, number]> = { upcoming: [1, 14], recent: [14, 0] };
+/** Dispatch is forward-looking, so "Next 14 days" (today + 13) is offered first and is the default. */
+const DISPATCH_PRESETS: readonly DayRangePreset[] = ["next14", "today", "7d", "30d"];
 
 const time = (v?: string | null) => (v ? formatDateTime(v) : "—");
 
@@ -48,11 +48,8 @@ interface DispatchFilters {
   driverId: string;
   deviceId: string;
   shiftId: string;
-  /** IST calendar days "YYYY-MM-DD" for the Dates window; sent as explicit +05:30 boundaries, [from, to). */
-  fromDate: string;
-  toDate: string;
 }
-const EMPTY_FILTERS: DispatchFilters = { status: "", driverId: "", deviceId: "", shiftId: "", fromDate: "", toDate: "" };
+const EMPTY_FILTERS: DispatchFilters = { status: "", driverId: "", deviceId: "", shiftId: "" };
 const filterQuery = (f: DispatchFilters): Pick<DispatchListQuery, "status" | "driverId" | "deviceId" | "shiftId"> => ({
   ...(f.status ? { status: [f.status] } : {}),
   ...(/^\d+$/.test(f.driverId) ? { driverId: Number(f.driverId) } : {}),
@@ -98,7 +95,8 @@ export function DispatchPage() {
   const params = useSearchParams();
   const linked = /^\d+$/.test(params.get("dispatch") ?? "") ? Number(params.get("dispatch")) : null;
   const [tab, setTab] = useState<Tab>(params.get("tab") === "swaps" ? "swaps" : params.get("tab") === "conflicts" ? "conflicts" : params.get("tab") === "review" ? "review" : "dispatches");
-  const [win, setWin] = useState<Window>("upcoming");
+  // One range for the Dispatches and Conflicts tabs, kept while switching tabs.
+  const [rangeValue, setRangeValue] = useState<DayRangeValue>({ preset: "next14" });
   const [page, setPage] = useState(1);
   const [now, setNow] = useState(() => new Date());
   const [openId, setOpenId] = useState<number | null>(linked);
@@ -109,11 +107,10 @@ export function DispatchPage() {
   const createGate = useActionGate("dispatch.create");
   const canCreate = createGate.allowed;
   const [version, setVersion] = useState(0);
-  const customRange = win === "custom" ? fleetDayRange(filters.fromDate, filters.toDate) : null;
-  const range: { from?: string; to?: string } = win === "all" ? {} : win === "custom" ? (customRange ?? {}) : windowAround(now, ...WINDOWS[win]);
+  // [start of From day, start of the day after To day), IST — sent to GET /dispatches and /dispatches/conflicts.
+  const range = dayRangeQuery(rangeValue, now);
   const listQuery: DispatchListQuery = { ...range, ...filterQuery(filters), pageNumber: page, pageSize: PAGE_SIZE };
-  const rangeInvalid = win === "custom" && customRange === null;
-  const listQ = useApiQuery(tab === "dispatches" && !rangeInvalid ? `dispatch:list:${JSON.stringify(listQuery)}:${version}` : null, () => operationsService.listDispatches(listQuery));
+  const listQ = useApiQuery(tab === "dispatches" ? `dispatch:list:${JSON.stringify(listQuery)}:${version}` : null, () => operationsService.listDispatches(listQuery));
   const setFilter = (patch: Partial<DispatchFilters>) => (setFilters((f) => ({ ...f, ...patch })), setPage(1));
   const changed = () => setVersion((v) => v + 1);
 
@@ -164,13 +161,11 @@ export function DispatchPage() {
         title="Dispatch"
         description={
           tab === "dispatches"
-            ? rangeInvalid
-              ? "Choose a valid date range"
-              : listQ.data
-                ? `${formatNumber(listQ.data.total)} dispatch${listQ.data.total === 1 ? "" : "es"}`
-                : listQ.error
-                  ? "Couldn't load dispatches"
-                  : "Loading dispatches…"
+            ? listQ.data
+              ? `${formatNumber(listQ.data.total)} dispatch${listQ.data.total === 1 ? "" : "es"} · ${dayRangeText(rangeValue, now)}`
+              : listQ.error
+                ? "Couldn't load dispatches"
+                : "Loading dispatches…"
             : tab === "conflicts"
               ? "Scheduling conflicts found by the server"
               : tab === "review"
@@ -198,41 +193,19 @@ export function DispatchPage() {
           value={tab}
           onChange={(v) => (setTab(v), setPage(1))}
           options={[
-            { value: "dispatches", label: "Dispatches" },
+            { value: "dispatches", label: "Journeys" },
             { value: "conflicts", label: "Conflicts" },
             { value: "swaps", label: "Swap requests" },
             { value: "review", label: "Segment review" },
           ]}
         />
         {tab === "dispatches" || tab === "conflicts" ? (
-          <SegmentedControl
-            label="Window"
-            size="sm"
-            value={win}
-            onChange={(v) => (setWin(v), setPage(1))}
-            options={[
-              { value: "upcoming", label: "Next 14 days" },
-              { value: "recent", label: "Past 14 days" },
-              ...(tab === "dispatches" ? [{ value: "all" as const, label: "All" }, { value: "custom" as const, label: "Dates" }] : []),
-            ]}
-          />
+          <DateRangePicker label="Window" size="sm" value={rangeValue} now={now} presets={DISPATCH_PRESETS} onChange={(v) => (setRangeValue(v), setPage(1))} />
         ) : null}
       </div>
 
       {tab === "dispatches" ? (
         <FilterBar className="mb-3">
-          {win === "custom" ? (
-            <>
-              <label className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-muted">
-                From
-                <Input type="date" aria-label="From date (IST)" className="h-9 w-[9.5rem]" value={filters.fromDate} onChange={(e) => setFilter({ fromDate: e.target.value })} />
-              </label>
-              <label className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-muted">
-                To
-                <Input type="date" aria-label="To date (IST), inclusive" className="h-9 w-[9.5rem]" value={filters.toDate} onChange={(e) => setFilter({ toDate: e.target.value })} />
-              </label>
-            </>
-          ) : null}
           <FilterSelect label="Status" value={filters.status || "all"} onChange={(v) => setFilter({ status: v === "all" ? "" : v })} options={[{ value: "all", label: "Any status" }, ...DISPATCH_STATUSES.map((st) => ({ value: st, label: humanizeCode(st) }))]} />
           <FilterSelect label="Driver" className="max-w-52" value={filters.driverId || "all"} onChange={(v) => setFilter({ driverId: v === "all" ? "" : v })} options={[{ value: "all", label: "All drivers" }, ...filterPickers.drivers]} />
           <FilterSelect label="Vehicle" className="max-w-52" value={filters.deviceId || "all"} onChange={(v) => setFilter({ deviceId: v === "all" ? "" : v })} options={[{ value: "all", label: "All vehicles" }, ...filterPickers.devices]} />
@@ -246,9 +219,7 @@ export function DispatchPage() {
       ) : null}
       {tab === "dispatches" ? (
         <Panel className="overflow-hidden">
-          {rangeInvalid ? (
-            <EmptyState icon={CalendarClock} title="Choose a date range" description="Pick a From and/or To date (IST calendar days); To must not be before From." />
-          ) : listQ.error ? (
+          {listQ.error ? (
             <ApiErrorState error={listQ.error} onRetry={listQ.refetch} />
           ) : !listQ.data ? (
             <LoadingSkeleton variant="table" rows={8} />
@@ -264,12 +235,12 @@ export function DispatchPage() {
               pageSize={PAGE_SIZE}
               serverPagination={{ page, total: listQ.data.total, onPageChange: setPage }}
               emptyTitle="No dispatches"
-              emptyDescription="The server returned no dispatches for this window."
+              emptyDescription={`The server returned no dispatches for ${dayRangeText(rangeValue, now)}.`}
             />
           )}
         </Panel>
       ) : tab === "conflicts" ? (
-        <ConflictsPanel range={win === "all" || win === "custom" ? windowAround(now, ...WINDOWS.upcoming) : (range as { from: string; to: string })} version={version} onOpen={setOpenId} />
+        <ConflictsPanel range={range} version={version} onOpen={setOpenId} />
       ) : tab === "review" ? (
         <SegmentReviewPanel version={version} onChanged={changed} onOpenJourney={setJourneyId} />
       ) : (
@@ -285,7 +256,7 @@ export function DispatchPage() {
 // ── Conflicts ───────────────────────────────────────────────────────────────
 
 function ConflictsPanel({ range, version, onOpen }: { range: { from: string; to: string }; version: number; onOpen: (id: number) => void }) {
-  const q = useApiQuery(`dispatch:conflicts:${range.from}:${version}`, () => operationsService.conflicts(range));
+  const q = useApiQuery(`dispatch:conflicts:${range.from}:${range.to}:${version}`, () => operationsService.conflicts(range));
   return (
     <Panel>
       {q.error ? (
@@ -450,13 +421,13 @@ function DispatchDrawer({ id, version, onClose, onEdit, onChanged, onJourney }: 
             <div className="flex flex-wrap justify-end gap-2">
               {id !== null ? (
                 <Button variant="outline" onClick={() => onJourney(id)}>
-                  <RouteIcon /> Journey
+                  <RouteIcon /> View journey
                 </Button>
               ) : null}
               {canUpdate ? (
                 <>
               <Button variant="outline" className="text-danger" onClick={() => setPending({ kind: "cancel" })} disabled={d.status === "IN_PROGRESS" || d.status === "COMPLETED" || d.status === "CANCELLED"} title={d.status === "IN_PROGRESS" || d.status === "COMPLETED" || d.status === "CANCELLED" ? `A ${humanizeCode(d.status).toLowerCase()} dispatch can't be cancelled` : undefined}>
-                <CircleX /> Cancel dispatch
+                <CircleX /> Cancel journey
               </Button>
               {swapState?.kind === "eligible" ? (
                 <Button variant="outline" onClick={() => setPending({ kind: "swap" })}>

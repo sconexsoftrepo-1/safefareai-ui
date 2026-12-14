@@ -250,12 +250,6 @@ export function leaveRequestBody(form: LeaveForm, opts: { includeDriver: boolean
   return body;
 }
 
-/** A relative window around now, as ISO instants. */
-export function windowAround(now: Date, pastDays: number, futureDays: number) {
-  const DAY = 86_400_000;
-  return { from: new Date(now.getTime() - pastDays * DAY).toISOString(), to: new Date(now.getTime() + futureDays * DAY).toISOString() };
-}
-
 /** "YYYY-MM-DD" of a date in fleet time (IST). */
 export function istDate(d: Date) {
   return dateToIstInput(d).slice(0, 10);

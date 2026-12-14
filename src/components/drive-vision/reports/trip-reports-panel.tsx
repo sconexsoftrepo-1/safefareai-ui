@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { DataSourceBadge, DataSourceNotice } from "../shared/api-states";
 import { DataTable, type DataTableColumn } from "../shared/data-table";
 import { FilterSelect } from "../shared/filter-bar";
+import { DateRangePicker } from "../shared/date-range-picker";
 import { FormField, fieldA11y } from "../shared/form-field";
 import { LoadingSkeleton } from "../shared/feedback";
 import { Panel } from "../shared/panel";
@@ -80,7 +81,7 @@ export function ErrorBox({ error, onRetry, className }: { error: unknown; onRetr
 export function TripReportsPanel() {
   const access = useAccess();
   const [now] = useState(() => new Date());
-  const [draft, setDraft] = useState<TripFilterForm>(() => defaultTripFilters(now));
+  const [draft, setDraft] = useState<TripFilterForm>(() => defaultTripFilters());
   const [applied, setApplied] = useState<TripFilterForm>(draft);
   const [errors, setErrors] = useState<ReturnType<typeof validateTripFilters>>({});
   const [page, setPage] = useState(1);
@@ -95,7 +96,7 @@ export function TripReportsPanel() {
   }, [mapType]);
   const busyRef = useRef(new Set<number>());
 
-  const query = useMemo(() => tripListQuery(applied, page, pageSize), [applied, page, pageSize]);
+  const query = useMemo(() => tripListQuery(applied, page, pageSize, now), [applied, page, pageSize, now]);
   const listQ = useApiQuery<TripListResult>(`reports:trips:${JSON.stringify(query)}`, () => tripReportService.listTrips(query));
 
   // Filter dropdowns reuse existing list endpoints, only when the user may read them.
@@ -114,14 +115,14 @@ export function TripReportsPanel() {
 
   const edit = (patch: Partial<TripFilterForm>) => setDraft((d) => ({ ...d, ...patch }));
   const apply = (form: TripFilterForm) => {
-    const errs = validateTripFilters(form, new Date());
+    const errs = validateTripFilters(form);
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setApplied(form);
     setPage(1);
   };
   const clear = () => {
-    const fresh = defaultTripFilters(new Date());
+    const fresh = defaultTripFilters();
     setDraft(fresh);
     setErrors({});
     setApplied(fresh);
@@ -224,12 +225,9 @@ export function TripReportsPanel() {
           aria-label="Trip report filters"
         >
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <FormField id="trf-from" label="From (IST)" error={errors.from}>
-              <Input {...fieldA11y("trf-from", errors.from)} type="datetime-local" value={draft.from} onChange={(e) => edit({ from: e.target.value })} />
-            </FormField>
-            <FormField id="trf-to" label="To (IST)" error={errors.to} hint="Blank = now">
-              <Input {...fieldA11y("trf-to", errors.to, "x")} type="datetime-local" value={draft.to} onChange={(e) => edit({ to: e.target.value })} />
-            </FormField>
+            <div className="sm:col-span-2 lg:col-span-4">
+              <DateRangePicker label="Trip dates (IST)" value={draft.range} now={now} onChange={(range) => edit({ range })} />
+            </div>
             <FormField id="trf-vehicle" label="Vehicle" hint={!canVehicles ? "Vehicle list needs vehicle access" : vehiclesQ.error ? "Couldn't load vehicles" : undefined}>
               <FilterSelect label="Vehicle" value={draft.vehicleId} onChange={(v) => edit({ vehicleId: v })} options={vehicleOptions} className="w-full" />
             </FormField>

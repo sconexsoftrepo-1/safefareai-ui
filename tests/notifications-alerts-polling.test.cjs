@@ -425,12 +425,21 @@ const LIVE = { openOnly: true, keyword: "" };
 
 test("the AI and Routine requests are exactly the documented ones", async () => {
   const s = openRealm(() => ok([], 0));
-  await s.svc.listAlerts(s.model.incidentQuery(VIEW, new Date(), { ...LIVE, kind: "AI" }));
-  await s.svc.listAlerts(s.model.incidentQuery({ ...VIEW, kind: "routine" }, new Date(), { ...LIVE, kind: "ROUTINE" }));
+  const now = new Date("2026-12-08T06:00:00Z");
+  await s.svc.listAlerts(s.model.incidentQuery(VIEW, now, { ...LIVE, kind: "AI" }));
+  await s.svc.listAlerts(s.model.incidentQuery({ ...VIEW, kind: "routine" }, now, { ...LIVE, kind: "ROUTINE" }));
+  // Default range (last 7 days): `from` = start of the From IST day; no `to` while the range includes today.
   same(s.calls.map((c) => [c.path, c.query]), [
-    ["/alerts", { kind: "AI", openOnly: "true", pageNumber: "1", pageSize: "20" }],
-    ["/alerts", { kind: "ROUTINE", openOnly: "true", pageNumber: "1", pageSize: "20" }],
+    ["/alerts", { kind: "AI", from: "2026-12-02T00:00:00+05:30", openOnly: "true", pageNumber: "1", pageSize: "20" }],
+    ["/alerts", { kind: "ROUTINE", from: "2026-12-02T00:00:00+05:30", openOnly: "true", pageNumber: "1", pageSize: "20" }],
   ]);
+});
+
+test("a custom range that ended before today sends both bounds as [from, to) IST days", () => {
+  const q = alertsModel.incidentQuery({ ...VIEW, range: "custom", days: { fromDate: "2026-12-01", toDate: "2026-12-03" } }, new Date("2026-12-08T06:00:00Z"), LIVE);
+  same([q.from, q.to], ["2026-12-01T00:00:00+05:30", "2026-12-04T00:00:00+05:30"]);
+  const open = alertsModel.incidentQuery({ ...VIEW, range: "custom", days: { fromDate: "2026-12-01", toDate: "2026-12-08" } }, new Date("2026-12-08T06:00:00Z"), LIVE);
+  same([open.from, open.to], ["2026-12-01T00:00:00+05:30", undefined], "a range including today stays open-ended");
 });
 
 test("a poll never sends `to`: a fixed end would hide every new alert", () => {
@@ -456,7 +465,7 @@ test("pagination and filter changes: the page and filters are in the view and th
   const view = alertsModel.parseAlertsView(new URLSearchParams("kind=routine&range=30d&device=3&type=2&page=4"));
   assert.equal(alertsModel.incidentQuery(view, new Date(), { ...LIVE, kind: "ROUTINE" }).pageNumber, 4);
   const list = read("components/drive-vision/alerts/incidents.tsx");
-  assert.match(list, /const filters = JSON\.stringify\(\[view\.range, view\.deviceId, view\.typeId, view\.severities \?\? \[\], openOnly, keyword\]\);/);
+  assert.match(list, /const filters = JSON\.stringify\(\[view\.range, view\.days \?\? null, view\.deviceId, view\.typeId, view\.severities \?\? \[\], openOnly, keyword\]\);/);
   assert.match(list, /`alerts:live:\$\{alertKind \?\? "all"\}:\$\{filters\}:\$\{view\.page\}`/, "a new key refetches at once and restarts the loop");
   assert.match(list, /serverPagination=\{\{ page: view\.page, total: listQ\.data\.total, onPageChange: onPage \}\}/, "the server's total");
   assert.doesNotMatch(list, /isLoading=\{listQ\.refreshing\}/, "polling doesn't replace the table with a skeleton");

@@ -7,14 +7,14 @@ import { insightService } from "@/features/drive-vision/api/insight-service";
 import { fleetService } from "@/features/drive-vision/api/fleet-service";
 import type { TripDto } from "@/features/drive-vision/api/types";
 import { useApiQuery } from "@/features/drive-vision/hooks/use-api-query";
-import type { DateRangeKey } from "@/features/drive-vision/types";
-import { DATE_RANGE_OPTIONS, resolveDateRange } from "@/features/drive-vision/utils/time";
+import { dayRangeQuery, dayRangeText, type DayRangeValue } from "@/features/drive-vision/utils/time";
 import { formatKm, formatNumber, formatSeconds } from "@/features/drive-vision/utils/format";
 import { formatTripTime, formatTripTimeFull, tripIstIso } from "@/features/drive-vision/utils/trip-ist-time";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "../shared/page-header";
 import { Panel, PanelHeader } from "../shared/panel";
-import { FilterSelect, SegmentedControl } from "../shared/filter-bar";
+import { FilterSelect } from "../shared/filter-bar";
+import { DateRangePicker } from "../shared/date-range-picker";
 import { LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState, DataSourceBadge } from "../shared/api-states";
 import { DataTable, type DataTableColumn } from "../shared/data-table";
@@ -36,15 +36,16 @@ const tripSpan = (t: TripDto) => `${formatTripTimeFull(t.startTime)} → ${t.inP
  * read-only — the spec has no trip writes). Trips are segmented by the server.
  */
 export function TripHistory({ initialDriverId }: { initialDriverId?: number | null }) {
-  const [rangeKey, setRangeKey] = useState<DateRangeKey>("7d");
+  const [rangeValue, setRangeValue] = useState<DayRangeValue>({ preset: "7d" });
   const [now, setNow] = useState(() => new Date());
   const [deviceId, setDeviceId] = useState("all");
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState<number | null>(null);
-  const range = useMemo(() => resolveDateRange(rangeKey, now), [rangeKey, now]);
+  // [start of From day, start of the day after To day), IST — shared by the list and the summary.
+  const range = dayRangeQuery(rangeValue, now);
   const query = {
-    from: range.from.toISOString(),
-    to: range.to.toISOString(),
+    from: range.from,
+    to: range.to,
     deviceId: deviceId === "all" ? undefined : Number(deviceId),
     driverId: initialDriverId ?? undefined,
   };
@@ -83,7 +84,7 @@ export function TripHistory({ initialDriverId }: { initialDriverId?: number | nu
       <PageHeader
         eyebrow={<DataSourceBadge source={listQ.data?.source ?? summaryQ.data?.source} />}
         title="Trips & Tracking"
-        description={`Trips segmented by the server · ${range.label.toLowerCase()}`}
+        description={`Trips segmented by the server · ${dayRangeText(rangeValue, now)}`}
         actions={
           <>
             <FilterSelect
@@ -93,7 +94,7 @@ export function TripHistory({ initialDriverId }: { initialDriverId?: number | nu
               options={[{ value: "all", label: "All vehicles" }, ...(devicesQ.data?.items ?? []).filter((d) => d.id !== undefined).map((d) => ({ value: String(d.id), label: d.name ?? `Device ${d.id}` }))]}
               className="max-w-56"
             />
-            <SegmentedControl label="Date range" value={rangeKey} onChange={(v) => (setRangeKey(v), setPage(1), setOpenId(null))} options={DATE_RANGE_OPTIONS} />
+            <DateRangePicker size="sm" value={rangeValue} now={now} onChange={(v) => (setRangeValue(v), setPage(1), setOpenId(null))} />
             <Button variant="outline" size="sm" onClick={refresh} disabled={listQ.loading}>
               <RefreshCw className={cn(listQ.refreshing && "animate-spin")} /> Refresh
             </Button>

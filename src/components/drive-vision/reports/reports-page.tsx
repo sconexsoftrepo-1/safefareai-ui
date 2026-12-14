@@ -7,13 +7,13 @@ import { fleetService, type ListResult } from "@/features/drive-vision/api/fleet
 import { isApiError } from "@/features/drive-vision/api/errors";
 import type { ActivityDto, MileageDto } from "@/features/drive-vision/api/types";
 import { useApiQuery } from "@/features/drive-vision/hooks/use-api-query";
-import type { DateRangeKey } from "@/features/drive-vision/types";
 import { formatDate, formatDateTime, formatNumber, formatSeconds } from "@/features/drive-vision/utils/format";
-import { DATE_RANGE_OPTIONS, resolveDateRange } from "@/features/drive-vision/utils/time";
+import { dayRangeQuery, dayRangeText, type DayRangeValue } from "@/features/drive-vision/utils/time";
 import { PageHeader } from "../shared/page-header";
 import { Panel } from "../shared/panel";
 import { DataTable, type DataTableColumn } from "../shared/data-table";
 import { FilterBar, FilterSelect, SegmentedControl } from "../shared/filter-bar";
+import { DateRangePicker } from "../shared/date-range-picker";
 import { LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState, DataSourceBadge, DataSourceNotice } from "../shared/api-states";
 import { REPORT_KINDS, REPORT_LABEL, REPORT_PAGE_SIZE, isPaged, mileageTotal, reportQuery, type ReportKind } from "./reports-model";
@@ -23,7 +23,7 @@ import { MasterTripReportsPanel } from "./master-trip-reports-panel";
 /** Report tabs: the three existing reports, Trip Reports (GET /reports/trips) and Master Trip Reports (GET /reports/master-trips). */
 type ReportTab = ReportKind | "trips" | "master-trips";
 const TRIPS_TAB = { value: "trips" as const, label: "Trips" };
-const MASTER_TRIPS_TAB = { value: "master-trips" as const, label: "Master trips" };
+const MASTER_TRIPS_TAB = { value: "master-trips" as const, label: "Journeys" };
 
 type Row = MileageDto | ActivityDto;
 
@@ -90,11 +90,12 @@ function ReportTabs({ value, onChange }: { value: ReportTab; onChange: (tab: Rep
 /** The mileage / driving / parking reports, unchanged apart from sharing the tab control. */
 function ActivityReports({ kind, onTab }: { kind: ReportKind; onTab: (tab: ReportTab) => void }) {
   const setKind = onTab;
-  const [rangeKey, setRangeKey] = useState<DateRangeKey>("7d");
+  const [rangeValue, setRangeValue] = useState<DayRangeValue>({ preset: "7d" });
   const [deviceId, setDeviceId] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const [now, setNow] = useState(() => new Date());
-  const range = useMemo(() => resolveDateRange(rangeKey, now), [rangeKey, now]);
+  // Vendor-backed reports: [start of From day, start of the day after To day) IST, ending at `now` while still running.
+  const range = useMemo(() => ({ ...dayRangeQuery(rangeValue, now, { capAtNow: true }), text: dayRangeText(rangeValue, now) }), [rangeValue, now]);
   const query = useMemo(() => reportQuery(kind, range, deviceId, page), [kind, range, deviceId, page]);
 
   const listQ = useApiQuery<ListResult<Row>>(`reports:${kind}:${JSON.stringify(query)}`, () => {
@@ -118,7 +119,7 @@ function ActivityReports({ kind, onTab }: { kind: ReportKind; onTab: (tab: Repor
       isLoading: listQ.refreshing,
       pageSize: REPORT_PAGE_SIZE,
       emptyTitle: `No ${label} records`,
-      emptyDescription: `The server returned no ${label} records for ${range.label.toLowerCase()}${deviceId !== null ? " for this device" : ""}.`,
+      emptyDescription: `The server returned no ${label} records for ${range.text}${deviceId !== null ? " for this device" : ""}.`,
       serverPagination: isPaged(kind) ? { page, total: listQ.data?.total ?? 0, onPageChange: setPage } : undefined,
     };
     const rowId = (r: Row) => String(r.id ?? `${r.deviceId}:${"startTime" in r ? r.startTime : ""}:${"periodStart" in r ? r.periodStart : ""}`);
@@ -133,7 +134,7 @@ function ActivityReports({ kind, onTab }: { kind: ReportKind; onTab: (tab: Repor
         title="Reports"
         description={
           listQ.data
-            ? `${formatNumber(listQ.data.total)} ${label} record${listQ.data.total === 1 ? "" : "s"} · ${range.label.toLowerCase()}${total ? ` · ${formatNumber(total.km)} km total` : ""}`
+            ? `${formatNumber(listQ.data.total)} ${label} record${listQ.data.total === 1 ? "" : "s"} · ${range.text}${total ? ` · ${formatNumber(total.km)} km total` : ""}`
             : listQ.error
               ? `Couldn't load the ${label} report`
               : `Loading the ${label} report…`
@@ -148,7 +149,7 @@ function ActivityReports({ kind, onTab }: { kind: ReportKind; onTab: (tab: Repor
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <ReportTabs value={kind} onChange={reset(setKind)} />
         <FilterBar>
-          <FilterSelect label="Time range" value={rangeKey} onChange={reset(setRangeKey)} options={DATE_RANGE_OPTIONS} />
+          <DateRangePicker label="Time range" value={rangeValue} now={now} onChange={reset(setRangeValue)} />
           <FilterSelect label="Device" value={deviceId === null ? "all" : String(deviceId)} onChange={reset((v: string) => setDeviceId(v === "all" ? null : Number(v)))} options={deviceOptions} className="max-w-56" />
         </FilterBar>
       </div>

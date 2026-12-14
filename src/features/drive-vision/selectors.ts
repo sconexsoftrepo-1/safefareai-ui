@@ -71,13 +71,14 @@ export function alarmTrend(alarms: Alarm[], range: DateRange): TrendBucket[] {
   );
 }
 
-/** Hourly (today) or daily buckets of AI vs routine events in a range. Items outside the range are ignored. */
+/** Hourly (one day) or daily buckets of AI vs routine events in a range. Items outside the range are ignored. */
 export function bucketTrend(items: { time: string; ai: boolean }[], range: DateRange): TrendBucket[] {
   const inRange = items.filter((i) => {
     const t = new Date(i.time).getTime();
     return t >= range.from.getTime() && t <= range.to.getTime();
   });
-  if (range.key === "today") {
+  // One calendar day (Today, or a single custom day) is shown hourly.
+  if (range.key === "today" || startOfFleetDay(range.from).getTime() === startOfFleetDay(range.to).getTime()) {
     const start = startOfFleetDay(range.to).getTime();
     const hours = Math.max(1, Math.ceil((range.to.getTime() - start) / HOUR));
     const buckets: TrendBucket[] = Array.from({ length: hours }, (_, h) => ({ key: String(h), label: `${String(h).padStart(2, "0")}:00`, ai: 0, general: 0, total: 0 }));

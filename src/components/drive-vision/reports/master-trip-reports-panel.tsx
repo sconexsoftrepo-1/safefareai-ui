@@ -3,15 +3,15 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Download, Eye, FileText, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { loadMasterTripReport, masterTripReportService, type MasterTripListResult, type MasterTripReportResult } from "@/features/drive-vision/api/trip-report-service";
 import type { MasterTripListQuery, MasterTripRow } from "@/features/drive-vision/api/types-journey";
 import { DISPATCH_STATUSES, START_COMPLETION_METHODS } from "@/features/drive-vision/api/types";
 import { useApiQuery } from "@/features/drive-vision/hooks/use-api-query";
-import { fleetDayRange, fleetToday, nextFleetDay } from "@/features/drive-vision/utils/time";
+import { dayRangeDates, dayRangeQuery, nextFleetDay, type DayRangeValue } from "@/features/drive-vision/utils/time";
 import { DataSourceNotice } from "../shared/api-states";
 import { DataTable, type DataTableColumn } from "../shared/data-table";
 import { FilterBar, FilterSelect } from "../shared/filter-bar";
+import { DateRangePicker } from "../shared/date-range-picker";
 import { LoadingSkeleton } from "../shared/feedback";
 import { Panel } from "../shared/panel";
 import { SlideOverPanel } from "../shared/slide-over-panel";
@@ -27,9 +27,6 @@ const PAGE_SIZE = 20;
 const ts = (v: string | null | undefined) => (v ? formatTripReportTimestamp(v) : DASH);
 
 interface MasterFilters {
-  /** IST calendar days (inclusive), sent as explicit +05:30 boundaries [from, to). */
-  fromDate: string;
-  toDate: string;
   driverId: string;
   deviceId: string;
   status: string;
@@ -37,18 +34,10 @@ interface MasterFilters {
   completionMethod: string;
 }
 
-/** Last 7 IST calendar days, today included. */
-function defaultFilters(now: Date): MasterFilters {
-  const today = fleetToday(now);
-  let from = today;
-  for (let i = 0; i < 6; i++) from = new Date(Date.parse(`${from}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-  return { fromDate: from, toDate: today, driverId: "", deviceId: "", status: "", startMethod: "", completionMethod: "" };
-}
+const EMPTY_FILTERS: MasterFilters = { driverId: "", deviceId: "", status: "", startMethod: "", completionMethod: "" };
 
-/** Pure: the list query for the applied filters, or null when the date range is invalid. */
-export function masterTripListQuery(f: MasterFilters, pageNumber: number): MasterTripListQuery | null {
-  const range = fleetDayRange(f.fromDate, f.toDate);
-  if (!range) return null;
+/** Pure: the list query for a date range (ISO date-times, [from, to)) and the applied filters. */
+export function masterTripListQuery(range: { from: string; to: string }, f: MasterFilters, pageNumber: number): MasterTripListQuery {
   return {
     ...range,
     ...(/^\d+$/.test(f.driverId) ? { driverId: Number(f.driverId) } : {}),
@@ -68,14 +57,17 @@ export function masterTripListQuery(f: MasterFilters, pageNumber: number): Maste
  */
 export function MasterTripReportsPanel() {
   const [now] = useState(() => new Date());
-  const [filters, setFilters] = useState<MasterFilters>(() => defaultFilters(now));
+  // Default: the last 7 IST calendar days, today included. Sent as [start of From day, start of the day after To day).
+  const [rangeValue, setRangeValue] = useState<DayRangeValue>({ preset: "7d" });
+  const [filters, setFilters] = useState<MasterFilters>(EMPTY_FILTERS);
+  const days = dayRangeDates(rangeValue, now);
   const [page, setPage] = useState(1);
   const [viewing, setViewing] = useState<number | null>(null);
   const [downloading, setDownloading] = useState<number | null>(null);
   const busy = useRef(new Set<number>());
   const pickers = usePickers(true);
-  const query = masterTripListQuery(filters, page);
-  const listQ = useApiQuery<MasterTripListResult>(query ? `reports:master-trips:${JSON.stringify(query)}` : null, () => masterTripReportService.list(query!));
+  const query = masterTripListQuery(dayRangeQuery(rangeValue, now), filters, page);
+  const listQ = useApiQuery<MasterTripListResult>(`reports:master-trips:${JSON.stringify(query)}`, () => masterTripReportService.list(query));
   const set = (patch: Partial<MasterFilters>) => (setFilters((f) => ({ ...f, ...patch })), setPage(1));
 
   const download = useCallback(async (id: number) => {
@@ -164,14 +156,7 @@ export function MasterTripReportsPanel() {
   return (
     <div className="space-y-3">
       <FilterBar>
-        <label className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-muted">
-          From
-          <Input type="date" aria-label="From date (IST)" className="h-9 w-[9.5rem]" value={filters.fromDate} max={filters.toDate || undefined} onChange={(e) => set({ fromDate: e.target.value })} />
-        </label>
-        <label className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-muted">
-          To
-          <Input type="date" aria-label="To date (IST), inclusive" className="h-9 w-[9.5rem]" value={filters.toDate} min={filters.fromDate || undefined} onChange={(e) => set({ toDate: e.target.value })} />
-        </label>
+        <DateRangePicker value={rangeValue} now={now} onChange={(v) => (setRangeValue(v), setPage(1))} />
         <FilterSelect label="Driver" className="max-w-48" value={filters.driverId || "all"} onChange={(v) => set({ driverId: v === "all" ? "" : v })} options={[{ value: "all", label: "All drivers" }, ...pickers.drivers]} />
         <FilterSelect label="Vehicle" className="max-w-48" value={filters.deviceId || "all"} onChange={(v) => set({ deviceId: v === "all" ? "" : v })} options={[{ value: "all", label: "All vehicles" }, ...pickers.devices]} />
         <FilterSelect label="Status" value={filters.status || "all"} onChange={(v) => set({ status: v === "all" ? "" : v })} options={opt(DISPATCH_STATUSES, "Any status")} />
@@ -179,13 +164,11 @@ export function MasterTripReportsPanel() {
         <FilterSelect label="Completion method" value={filters.completionMethod || "all"} onChange={(v) => set({ completionMethod: v === "all" ? "" : v })} options={opt(START_COMPLETION_METHODS, "Any completion")} />
       </FilterBar>
       <p className="px-1 text-[11.5px] text-ink-muted">
-        A master trip is one dispatch, reported from GPS departure to GPS arrival (driver times when GPS has none). Dates are IST calendar days{filters.toDate ? `; “To” includes ${filters.toDate} (sent as before ${nextFleetDay(filters.toDate) ?? "the next day"})` : ""}.
+        A master trip is one dispatch, reported from GPS departure to GPS arrival (driver times when GPS has none). Dates are IST calendar days; “To” includes {days.toDate} (sent as before {nextFleetDay(days.toDate) ?? "the next day"}).
       </p>
       <DataSourceNotice source={listQ.data?.source} />
       <Panel className="overflow-hidden">
-        {!query ? (
-          <p className="px-6 py-10 text-center text-[13px] text-ink-muted">Choose valid dates: “To” must not be before “From”.</p>
-        ) : listQ.error ? (
+        {listQ.error ? (
           <ErrorBox error={listQ.error} onRetry={listQ.refetch} />
         ) : !listQ.data ? (
           <LoadingSkeleton variant="table" rows={8} />

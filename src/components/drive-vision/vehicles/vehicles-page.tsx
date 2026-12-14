@@ -97,7 +97,7 @@ export function VehiclesPage() {
   const columns: DataTableColumn<DeviceDto>[] = [
     {
       id: "vehicle",
-      header: "Vehicle",
+      header: "Device",
       cell: (d) => (
         <div className="min-w-0">
           <p className="font-semibold">{d.name ?? `Device ${d.id}`}</p>

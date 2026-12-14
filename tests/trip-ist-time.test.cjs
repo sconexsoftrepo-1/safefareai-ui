@@ -161,15 +161,16 @@ test("TIST Trips table: start times in IST (no shift), in-progress badge kept, i
   for (const [label, value] of [["Trips", "3"], ["In progress", "1"], ["Alarms", "2"]]) assert.ok(text.includes(`${label}${value}`), `${label} ${value}`);
 });
 
-test("TIST Trips request: from / to keep their existing UTC ISO conversion (7-day default); pagination and filters unchanged", async () => {
+test("TIST Trips request: from / to are IST calendar-day bounds [from, to) (7-day default); pagination and filters unchanged", async () => {
   await mountTrips();
   const list = calls.find((c) => c[0] === "list")[1];
   const summary = calls.find((c) => c[0] === "summary")[1];
-  assert.match(list.from, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/, "still toISOString()");
-  assert.match(list.to, /Z$/);
+  assert.match(list.from, /^\d{4}-\d{2}-\d{2}T00:00:00\+05:30$/, "start of the From IST day");
+  assert.match(list.to, /^\d{4}-\d{2}-\d{2}T00:00:00\+05:30$/, "start of the day after the To IST day");
+  assert.equal((Date.parse(list.to) - Date.parse(list.from)) / 86_400_000, 7, "last 7 days = 7 whole IST days");
   same([list.pageNumber, list.pageSize, list.deviceId], [1, 20, undefined]);
   same([summary.from, summary.to], [list.from, list.to]);
-  assert.match(read("components/drive-vision/trips/trip-history.tsx"), /from: range\.from\.toISOString\(\),\s*to: range\.to\.toISOString\(\),/, "request conversion untouched");
+  assert.match(read("components/drive-vision/trips/trip-history.tsx"), /const range = dayRangeQuery\(rangeValue, now\);/, "one shared range for list and summary");
 });
 
 test("TIST trip detail: header and stop times in IST; 'in progress' kept for a live trip; metrics unchanged", async () => {

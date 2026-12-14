@@ -26,7 +26,9 @@ import { toast } from "../shared/toast-provider";
 import { useActionGate, useCan } from "@/features/drive-vision/access/use-access";
 import { TenantRequiredButton } from "../shared/tenant-required";
 import type { Errors } from "../settings/settings-model";
-import { EMPTY_LEAVE_FORM, istDate, leaveRequestBody, validateLeaveForm, windowAround, type LeaveField, type LeaveForm } from "./operations-model";
+import { EMPTY_LEAVE_FORM, istDate, leaveRequestBody, validateLeaveForm, type LeaveField, type LeaveForm } from "./operations-model";
+import { DateRangePicker } from "../shared/date-range-picker";
+import { dayRangeKey, dayRangePlainDates, dayRangeQuery, dayRangeText, type DayRangeValue } from "@/features/drive-vision/utils/time";
 import { usePickers } from "./use-pickers";
 import { LeaveSwapDialog } from "./leave-swap-dialog";
 import { leaveActions } from "./leave-swap-workflow";
@@ -57,18 +59,22 @@ export function WorkforcePage() {
   const initial = params.get("tab");
   const [tab, setTab] = useState<Tab>(TABS.includes(initial as Tab) ? (initial as Tab) : "availability");
   const [version, setVersion] = useState(0);
+  // One range for the Shifts, Leave and Checklists tabs (Availability has its own day); kept while switching tabs.
+  const [range, setRange] = useState<DayRangeValue>({ preset: "7d" });
+  const [now, setNow] = useState(() => new Date());
+  const rangeProps = { range, now };
   return (
     <div>
       <PageHeader
         title="Workforce"
         description="Availability, shifts, leave and checklists from the SafeFare server"
         actions={
-          <Button variant="outline" onClick={() => setVersion((v) => v + 1)}>
+          <Button variant="outline" onClick={() => (setNow(new Date()), setVersion((v) => v + 1))}>
             <RefreshCw /> Refresh
           </Button>
         }
       />
-      <div className="mb-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <SegmentedControl
           label="View"
           value={tab}
@@ -80,10 +86,30 @@ export function WorkforcePage() {
             { value: "checklists", label: "Checklists" },
           ]}
         />
+        {tab !== "availability" ? <DateRangePicker size="sm" value={range} now={now} onChange={setRange} presets={["today", "7d", "30d", "next14"]} /> : null}
       </div>
-      {tab === "availability" ? <AvailabilityPanel version={version} /> : tab === "shifts" ? <ShiftsPanel version={version} /> : tab === "leave" ? <LeavePanel version={version} /> : <ChecklistsPanel version={version} />}
+      {tab === "availability" ? (
+        <AvailabilityPanel version={version} />
+      ) : tab === "shifts" ? (
+        <ShiftsPanel version={version} {...rangeProps} />
+      ) : tab === "leave" ? (
+        <LeavePanel version={version} {...rangeProps} />
+      ) : (
+        <ChecklistsPanel version={version} {...rangeProps} />
+      )}
     </div>
   );
+}
+
+interface RangeProps {
+  range: DayRangeValue;
+  now: Date;
+}
+
+/** The list page, back to 1 whenever `key` (the selected range) changes. */
+function usePageFor(key: string): [number, (page: number) => void] {
+  const [at, setAt] = useState({ key, page: 1 });
+  return [at.key === key ? at.page : 1, (page: number) => setAt({ key, page })];
 }
 
 // ── Availability ────────────────────────────────────────────────────────────
@@ -139,13 +165,13 @@ function AvailabilityPanel({ version }: { version: number }) {
 
 // ── Shifts ──────────────────────────────────────────────────────────────────
 
-function ShiftsPanel({ version }: { version: number }) {
+function ShiftsPanel({ version, range: rangeValue, now }: { version: number } & RangeProps) {
   const [driverId, setDriverId] = useState("all");
-  const [page, setPage] = useState(1);
-  const [now] = useState(() => new Date());
-  const range = windowAround(now, 7, 0);
+  const [page, setPage] = usePageFor(dayRangeKey(rangeValue, now));
+  // GET /shifts from/to are date-times: [start of From day, start of the day after To day), IST.
+  const range = dayRangeQuery(rangeValue, now);
   const pickers = usePickers(true);
-  const q = useApiQuery(`workforce:shifts:${driverId}:${page}:${version}`, () =>
+  const q = useApiQuery(`workforce:shifts:${range.from}:${range.to}:${driverId}:${page}:${version}`, () =>
     operationsService.listShifts({ ...range, driverId: driverId === "all" ? undefined : Number(driverId), pageNumber: page, pageSize: PAGE_SIZE })
   );
   const columns: DataTableColumn<ShiftDto>[] = [
@@ -168,7 +194,7 @@ function ShiftsPanel({ version }: { version: number }) {
   return (
     <Panel className="overflow-hidden">
       <PanelHeader
-        title="Shifts · last 7 days"
+        title={`Shifts · ${dayRangeText(rangeValue, now)}`}
         action={<FilterSelect label="Driver" value={driverId} onChange={(v) => (setDriverId(v), setPage(1))} options={[{ value: "all", label: "All drivers" }, ...pickers.drivers]} className="max-w-56" />}
       />
       {q.error ? (
@@ -194,10 +220,12 @@ function ShiftsPanel({ version }: { version: number }) {
 
 // ── Leave ───────────────────────────────────────────────────────────────────
 
-function LeavePanel({ version }: { version: number }) {
-  const [page, setPage] = useState(1);
+function LeavePanel({ version, range: rangeValue, now }: { version: number } & RangeProps) {
+  const [page, setPage] = usePageFor(dayRangeKey(rangeValue, now));
   const [local, setLocal] = useState(0);
-  const q = useApiQuery(`workforce:leave:${page}:${version}:${local}`, () => operationsService.listLeave({ pageNumber: page, pageSize: PAGE_SIZE }));
+  // GET /leave-requests from/to are plain dates ("YYYY-MM-DD"); `to` is the day after the To day ([from, to)).
+  const dates = dayRangePlainDates(rangeValue, now);
+  const q = useApiQuery(`workforce:leave:${dates.from}:${dates.to}:${page}:${version}:${local}`, () => operationsService.listLeave({ ...dates, pageNumber: page, pageSize: PAGE_SIZE }));
   const [pending, setPending] = useState<{ leave: LeaveDto; decision: "approve" | "reject" } | null>(null);
   const [note, setNote] = useState("");
   const [formOpen, setFormOpen] = useState(false);
@@ -288,7 +316,7 @@ function LeavePanel({ version }: { version: number }) {
   return (
     <Panel className="overflow-hidden">
       <PanelHeader
-        title="Leave requests"
+        title={`Leave requests · ${dayRangeText(rangeValue, now)}`}
         action={
           canRequest ? (
             <Button size="sm" onClick={() => setFormOpen(true)}>
@@ -459,12 +487,12 @@ function LeaveFormPanel({ open, onClose, onSaved }: { open: boolean; onClose: ()
 
 // ── Checklists ──────────────────────────────────────────────────────────────
 
-function ChecklistsPanel({ version }: { version: number }) {
-  const [page, setPage] = useState(1);
-  const [now] = useState(() => new Date());
-  const range = windowAround(now, 7, 0);
+function ChecklistsPanel({ version, range: rangeValue, now }: { version: number } & RangeProps) {
+  const [page, setPage] = usePageFor(dayRangeKey(rangeValue, now));
+  // GET /checklists from/to are date-times: [start of From day, start of the day after To day), IST.
+  const range = dayRangeQuery(rangeValue, now);
   const templateQ = useApiQuery(`workforce:checklist-template:${version}`, () => operationsService.checklistTemplate());
-  const q = useApiQuery(`workforce:checklists:${page}:${version}`, () => operationsService.listChecklists({ ...range, pageNumber: page, pageSize: PAGE_SIZE }));
+  const q = useApiQuery(`workforce:checklists:${range.from}:${range.to}:${page}:${version}`, () => operationsService.listChecklists({ ...range, pageNumber: page, pageSize: PAGE_SIZE }));
   const [open, setOpen] = useState<ChecklistDto | null>(null);
   const columns: DataTableColumn<ChecklistDto>[] = [
     { id: "driver", header: "Driver", cell: (c) => <span className="font-medium">{c.driverName ?? `Driver ${c.driverId}`}</span> },
@@ -489,7 +517,7 @@ function ChecklistsPanel({ version }: { version: number }) {
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <Panel className="overflow-hidden">
-        <PanelHeader title="Submitted checklists · last 7 days" />
+        <PanelHeader title={`Submitted checklists · ${dayRangeText(rangeValue, now)}`} />
         {q.error ? (
           <ApiErrorState error={q.error} onRetry={q.refetch} />
         ) : !q.data ? (

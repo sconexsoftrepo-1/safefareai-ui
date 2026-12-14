@@ -11,6 +11,7 @@ import { googleMapsAuthFailed, loadGoogleMaps, onGoogleMapsAuthFailure } from ".
 import type { CoreLibrary, GoogleMap, LatLngLiteral, MapsEventListener, MapsLibrary, OverlayViewBase, Polyline, PolylineOptions } from "./google-maps-types";
 import type { MapMarker, MapPin, MapRoute } from "./map-types";
 import { VehicleMarkerGlyph } from "./vehicle-marker";
+import { resolveCssColor } from "./css-color";
 
 /**
  * Geographic map for API coordinates, rendered with the Google Maps JavaScript API.
@@ -50,6 +51,8 @@ export interface GeoMapProps {
    * props — e.g. the dispatch editor's Routes-library polylines. Optional; other screens don't use it.
    */
   onMapReady?: (map: GoogleMap | null) => void;
+  /** Accessible name / tooltip of the fit button (default "Fit to results"), e.g. "Recenter on device". */
+  fitLabel?: string;
 }
 
 const LOAD_TIMEOUT_MS = 15_000;
@@ -93,10 +96,10 @@ function MapPlaceholder({ className, ariaLabel, children, dataNote }: GeoMapProp
 type Runtime = { map: GoogleMap; maps: MapsLibrary; core: CoreLibrary; probe: OverlayViewBase };
 type Status = { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string; retry: boolean };
 
+/** A route colour as Google Maps needs it: theme variables (with or without a fallback) resolved on the map element. */
 function cssColor(el: HTMLElement | null, value: string) {
-  const m = /^var\((--[\w-]+)\)$/.exec(value.trim());
-  if (!m || !el) return value;
-  return getComputedStyle(el).getPropertyValue(m[1]).trim() || "#334155";
+  const style = el ? getComputedStyle(el) : null;
+  return resolveCssColor(value, (name) => style?.getPropertyValue(name) ?? "");
 }
 
 const toLatLng = (p: LatLon): LatLngLiteral => ({ lat: p.lat, lng: p.lon });
@@ -122,6 +125,7 @@ function GoogleCanvas({
   focusPadRight = 0,
   dataNote,
   onMapReady,
+  fitLabel = "Fit to results",
   apiKey,
 }: GeoMapProps & { apiKey: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -296,11 +300,14 @@ function GoogleCanvas({
       const path = r.points.map(toLatLng);
       const dim = r.dim ? 0.35 : 1;
       const played = r.progress !== undefined;
-      want.set(`${r.id}:casing`, { path, strokeColor: "#ffffff", strokeWeight: 7, strokeOpacity: dim, zIndex: 1 });
-      want.set(`${r.id}:line`, { path, strokeColor: color, strokeWeight: 3.5, strokeOpacity: (played ? 0.3 : 0.9) * dim, zIndex: 2 });
+      // Defaults (3.5 px line, 7 px casing, 0.9 opacity) are unchanged for every route that doesn't set weight/opacity.
+      const weight = r.weight ?? 3.5;
+      const opacity = r.opacity ?? 0.9;
+      want.set(`${r.id}:casing`, { path, strokeColor: "#ffffff", strokeWeight: weight + 3.5, strokeOpacity: dim, zIndex: 1 });
+      want.set(`${r.id}:line`, { path, strokeColor: color, strokeWeight: weight, strokeOpacity: (played ? 0.3 : opacity) * dim, zIndex: 2 });
       if (played) {
         const cut = Math.max(1, Math.round(r.progress! * (r.points.length - 1)));
-        want.set(`${r.id}:played`, { path: path.slice(0, cut + 1), strokeColor: color, strokeWeight: 3.5, strokeOpacity: dim, zIndex: 3 });
+        want.set(`${r.id}:played`, { path: path.slice(0, cut + 1), strokeColor: color, strokeWeight: weight, strokeOpacity: dim, zIndex: 3 });
       }
     }
     for (const [key, line] of lines.current) {
@@ -383,7 +390,7 @@ function GoogleCanvas({
       {/* Controls placed by Google alongside its native zoom and fullscreen controls. */}
       {createPortal(<MapTypeSelector value={mapType} onChange={setMapType} />, hosts.top)}
       {createPortal(
-        <button type="button" onClick={fit} aria-label="Fit to results" title="Fit to results" className="m-2.5 mt-0 grid size-10 place-items-center rounded-lg bg-white text-[#243451] shadow-[0_1px_4px_rgb(0_0_0/0.3)] hover:bg-[#F4F7FB] focus-visible:ring-2 focus-visible:ring-[#243451] focus-visible:outline-none">
+        <button type="button" onClick={fit} aria-label={fitLabel} title={fitLabel} className="m-2.5 mt-0 grid size-10 place-items-center rounded-lg bg-white text-[#243451] shadow-[0_1px_4px_rgb(0_0_0/0.3)] hover:bg-[#F4F7FB] focus-visible:ring-2 focus-visible:ring-[#243451] focus-visible:outline-none">
           <Locate className="size-[18px]" />
         </button>,
         hosts.side
