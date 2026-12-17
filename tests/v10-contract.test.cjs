@@ -159,6 +159,10 @@ const OFF_SPEC_QUERY = [
   /\.severityName: field read by the frontend is not in the V10 response schema/,
   /^GET \/api\/v1\/reference\/alarm-types \?severity: query parameter sent by the frontend is not a V10 parameter/,
   /\/api\/v1\/(dispatches|driver\/dispatches)[^ ]* \?shiftId: query parameter sent by the frontend is not a V10 parameter/,
+  // Driver login — backend contract of 2026-12-17 (docs/contracts/driver-login-api.txt; tests/driver-login.test.cjs):
+  // DriverRequest.password / locale / timezone, and DriverDto.locale / timezone where the server returns them.
+  /^(POST \/api\/v1\/drivers|PUT \/api\/v1\/drivers\/\{id\}) body\.(password|locale|timezone): field sent by the frontend is not in the V10 request schema/,
+  /\/api\/v1\/drivers?[^ ]* data(\[\])?(\.driver)?\.(locale|timezone): field read by the frontend is not in the V10 response schema/,
   /\.(originLat|originLon|originRadiusM|destinationLat|destinationLon|destinationRadiusM|driverStartedAt|systemStartedAt|driverCompletedAt|systemCompletedAt|startMethod|completionMethod|gpsStatus|gpsCheckedAt|shiftId|originPlaceId|destinationPlaceId|waypoints|routePolyline|estimatedDistanceM|estimatedDurationS|destinationDwellSeconds|arrivalStatus|arrivalDetectedAt|arrivalNotifiedAt|arrivalRespondedAt|dispatches|activeDispatchId|activeVendorTrip): field (read|sent) by the frontend is not in the V10 (response|request) schema/,
 ];
 

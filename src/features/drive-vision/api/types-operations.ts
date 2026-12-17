@@ -250,8 +250,11 @@ export type DriverRow = DriverDto & TenantColumns;
 
 export interface DriverDto {
   id?: number;
-  /** Login user linked to this record. Not proof of the current user's driver identity. */
-  userId?: number;
+  /**
+   * DRIVER-role login linked to this record (null / absent = no login). The backend creates it on
+   * POST /drivers when a password is sent. Not proof of the current user's driver identity.
+   */
+  userId?: number | null;
   name?: string;
   status?: string;
   phone?: string;
@@ -264,17 +267,33 @@ export interface DriverDto {
   hiredOn?: string;
   icCardNo?: string;
   remark?: string;
+  /** The login's language, when the server returns it (not in the V10 schema). */
+  locale?: string | null;
+  /** The login's IANA time zone, when the server returns it (not in the V10 schema). */
+  timezone?: string | null;
   licence?: LicenceDto;
-  currentAssignment?: AssignmentDto;
+  /** Null when the driver has no vehicle. */
+  currentAssignment?: AssignmentDto | null;
   createdAt?: string;
   updatedAt?: string;
 }
 
-/** POST /drivers, PUT /drivers/{id}. Dates are `YYYY-MM-DD`. */
+/**
+ * POST /drivers, PUT /drivers/{id}. Dates are `YYYY-MM-DD`. PUT replaces the whole record: send every field.
+ * `password` / `locale` / `timezone` (driver-login contract, 2026-12): on POST the backend creates the DRIVER
+ * login from phone/email + password; on PUT a password changes it (or creates the login when there is none).
+ * `userId` is only for relinking an existing user — omitted, the current login association is kept.
+ */
 export interface DriverRequest {
   /** Required, ≤ 150. */
   name: string;
   userId?: number;
+  /** 10–72 characters, at least one letter and one number, not equal to the phone or email. Write-only. */
+  password?: string;
+  /** Default "en". */
+  locale?: string;
+  /** IANA zone, default "Asia/Kolkata". */
+  timezone?: string;
   licenceNo?: string;
   licenceClass?: string;
   licenceIssuedOn?: string;
@@ -304,8 +323,10 @@ export interface DriverListQuery {
 /** `AssignRequest` (POST /drivers/{id}/assignments). */
 export interface AssignDriverRequest {
   deviceId: number;
+  /** ISO-8601 UTC instant. */
   from?: string;
-  to?: string;
+  /** ISO-8601 UTC instant; null = open-ended. */
+  to?: string | null;
   replaceCurrent?: boolean;
 }
 

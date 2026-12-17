@@ -215,10 +215,11 @@ export type WidgetKey =
   | "roleMenu.matrix"
   | "drivers.safety"
   | "drivers.deviceChoices"
+  | "drivers.vehicleChoices"
   | "vehicles.driverAssignments"
   | "sensors.deviceChoices"
   | "devices.vehicleChoices";
-export const ALL_WIDGETS: WidgetKey[] = ["platform.tenants", "dashboard.fleet", "dashboard.safety", "dashboard.groups", "roles.permissions", "permissions.catalog", "roleMenu.roles", "roleMenu.matrix", "drivers.safety", "drivers.deviceChoices", "vehicles.driverAssignments", "sensors.deviceChoices", "devices.vehicleChoices"];
+export const ALL_WIDGETS: WidgetKey[] = ["platform.tenants", "dashboard.fleet", "dashboard.safety", "dashboard.groups", "roles.permissions", "permissions.catalog", "roleMenu.roles", "roleMenu.matrix", "drivers.safety", "drivers.deviceChoices", "drivers.vehicleChoices", "vehicles.driverAssignments", "sensors.deviceChoices", "devices.vehicleChoices"];
 /** Widgets that are platform administration: they also need platform === true. */
 const PLATFORM_WIDGETS: ReadonlySet<WidgetKey> = new Set<WidgetKey>(["roles.permissions", "permissions.catalog"]);
 
@@ -239,6 +240,12 @@ export const WIDGETS: Readonly<Record<WidgetKey, Requirement>> = {
   "drivers.safety": { anyOf: ["alarm.read"], operations: ["GET /api/v1/drivers/{id}/safety-score", "GET /api/v1/drivers/{id}/safety-events"] },
   /** Phase 8 — the vehicle list behind the assign dialog's vehicle picker. */
   "drivers.deviceChoices": { anyOf: ["device.read"], operations: ["GET /api/v1/devices"] },
+  /** The driver Assign Vehicle picker: GET /vehicles/available (needs vehicle.read). */
+  "drivers.vehicleChoices": {
+    anyOf: ["vehicle.read"],
+    operations: ["GET /api/v1/vehicles/available"],
+    offSpec: { operations: ["GET /api/v1/vehicles/available"], source: VEHICLE_CONTRACT },
+  },
   /** Phase 8 — a vehicle's driver assignments (vehicle detail, assign dialog). */
   "vehicles.driverAssignments": { anyOf: ["driver.read"], operations: ["GET /api/v1/devices/{id}/driver-assignments"] },
   /**
@@ -697,6 +704,21 @@ export function tenantBlockedScreens(access: Access, policy: AccessPolicy = ACCE
   for (const key of access.tenantBlockedActions) {
     const screen = policy.actions[key]?.screen;
     if (screen) out.add(screen);
+  }
+  return out;
+}
+
+/**
+ * Screens whose records belong to one tenant for a Safe-Fare Admin: those with a tenant write the identity may
+ * perform — blocked now (no tenant selected) or offered (a tenant is selected). Where the page-level tenant
+ * notice is shown. Empty for tenant users (their tenant comes from the token).
+ */
+export function tenantContextScreens(access: Access, policy: AccessPolicy = ACCESS_POLICY): Set<ScreenKey> {
+  const out = tenantBlockedScreens(access, policy);
+  if (!access.platform) return out;
+  for (const key of access.actions) {
+    const action = policy.actions[key];
+    if (action?.tenantWrite && action.screen && !RECORD_TENANT_RESOLUTION_CONFIRMED.has(key)) out.add(action.screen);
   }
   return out;
 }

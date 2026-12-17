@@ -1,0 +1,36 @@
+DRIVER MANAGEMENT — DRIVER LOGIN CONTRACT (backend team, received 2026-12-17)
+Not yet in docs/openapi/*.json. Frontend: src/components/drive-vision/drivers/*, tests/driver-login.test.cjs.
+
+POST /api/v1/drivers                 driver.create
+  DriverRequest gains (write-only):
+    password   required on create; 10–72 chars; at least one letter and one number;
+               must not equal the phone or email
+    locale     default "en"
+    timezone   IANA zone, default "Asia/Kolkata"
+  The backend creates the DRIVER-role login from phone/email + password. No separate user call.
+  At least one of phone / email is required (CONTACT_REQUIRED). Response: DriverDto with id and userId.
+  The password is never returned.
+
+PUT /api/v1/drivers/{id}             driver.update
+  Replaces the whole record: send every field (omitted fields may be cleared).
+  password   optional; sent only to change it (or to create a login when userId is null)
+  userId     NOT sent: omitting it keeps the current login association (only for relinking a user)
+  status INACTIVE signs the driver out of the app; they can't sign in until reactivated.
+
+DELETE /api/v1/drivers/{id}          driver.delete
+  409 RESOURCE_IN_USE while the driver has open dispatches. The login is retained.
+
+POST /api/v1/drivers/{id}/assignments  {deviceId, from, to|null, replaceCurrent}   ISO UTC instants
+  Only ACTIVE drivers; overlap → OPERATION_NOT_ALLOWED unless replaceCurrent.
+GET /api/v1/vehicles/available       source of the Assign Vehicle picker (see open question below)
+
+Error codes (extend.errorCode): PHONE_TAKEN, EMAIL_TAKEN, PASSWORD_POLICY, CONTACT_REQUIRED, IC_CARD_TAKEN,
+VALIDATION_FAILED (extend.fieldErrors[{field,message}]), FORBIDDEN, NOT_FOUND, RESOURCE_IN_USE,
+OPERATION_NOT_ALLOWED, INVALID_TOKEN (refresh and retry).
+
+OPEN QUESTIONS
+- Does DriverDto return locale / timezone? The UI shows and resends them only when it does.
+- /vehicles/available is documented (docs/contracts/vehicle-api.txt) as "ACTIVE vehicles with no device
+  fitted", but AssignRequest needs a deviceId. The picker reads device.id (or a flat deviceId) from each row
+  and shows rows without one as unassignable.
+- Supported locale values (the UI offers en, hi, te, ta, kn, ml, ms).

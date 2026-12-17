@@ -16,37 +16,42 @@ const keys = (o) => Object.keys(o).sort();
 
 // ── Drivers ─────────────────────────────────────────────────────────────────
 
+const PW = "Kiran12345";
+const created = (extra) => ({ ...drivers.EMPTY_DRIVER_FORM, name: "Ravi Kumar", phone: "+91 98765 43210", password: PW, confirmPassword: PW, ...extra });
+
 test("driver form: name required, spec max lengths, dates, phone/email shapes, licence order", () => {
-  const ok = { ...drivers.EMPTY_DRIVER_FORM, name: "Ravi Kumar", phone: "+91 98765 43210", email: "r@example.com", licenceIssuedOn: "2020-01-01", licenceExpiresOn: "2030-01-01" };
+  const ok = created({ email: "r@example.com", licenceIssuedOn: "2020-01-01", licenceExpiresOn: "2030-01-01" });
   same(drivers.validateDriverForm(ok), {});
-  same(keys(drivers.validateDriverForm({ ...drivers.EMPTY_DRIVER_FORM, name: " " })), ["name"]);
+  assert.ok(drivers.validateDriverForm({ ...ok, name: " " }).name);
   assert.ok(drivers.validateDriverForm({ ...ok, name: "x".repeat(151) }).name);
   assert.ok(drivers.validateDriverForm({ ...ok, licenceNo: "x".repeat(61) }).licenceNo);
   assert.ok(drivers.validateDriverForm({ ...ok, remark: "x".repeat(501) }).remark);
   assert.ok(drivers.validateDriverForm({ ...ok, dateOfBirth: "2020-02-30" }).dateOfBirth);
   assert.ok(drivers.validateDriverForm({ ...ok, email: "nope" }).email);
   assert.ok(drivers.validateDriverForm({ ...ok, emergencyContactPhone: "12" }).emergencyContactPhone);
-  assert.ok(drivers.validateDriverForm({ ...ok, licenceExpiresOn: "2019-12-31" }).licenceExpiresOn);
-  assert.ok(drivers.validateDriverForm({ ...ok, userId: "abc" }).userId);
+  assert.ok(drivers.validateDriverForm({ ...ok, licenceExpiresOn: "2019-12-31" }).licenceExpiresOn, "expiry before issue");
+  assert.equal("userId" in drivers.EMPTY_DRIVER_FORM, false, "Linked user id is no longer part of the form");
 });
 
-test("driver body: blank optionals omitted, trimmed, gender/status/userId typed as the spec says", () => {
-  const body = drivers.driverRequestBody({ ...drivers.EMPTY_DRIVER_FORM, name: "  Ravi ", phone: " 123456 ", gender: "M", status: "INACTIVE", userId: "42" });
-  same(body, { name: "Ravi", status: "INACTIVE", phone: "123456", gender: "M", userId: 42 });
-  same(drivers.driverRequestBody({ ...drivers.EMPTY_DRIVER_FORM, name: "A" }), { name: "A", status: "ACTIVE" });
+test("driver body: blank optionals omitted, trimmed, gender/status typed as the spec says; never userId or confirmPassword", () => {
+  const body = drivers.driverRequestBody(created({ name: "  Ravi ", phone: " 123456 ", gender: "M", status: "INACTIVE" }));
+  same(body, { name: "Ravi", status: "INACTIVE", phone: "123456", gender: "M", password: PW, locale: "en", timezone: "Asia/Kolkata" });
+  assert.equal("confirmPassword" in body, false);
+  assert.equal("userId" in body, false);
 });
 
-test("driver form from DTO round-trips licence fields and ignores unknown gender values", () => {
-  const f = drivers.driverFormFrom({ name: "A", gender: "X", status: "INACTIVE", userId: 9, licence: { number: "L1", licenceClass: "B", issuedOn: "2020-01-01", expiresOn: "2030-01-01" } });
-  same([f.gender, f.status, f.userId, f.licenceNo, f.licenceClass, f.licenceExpiresOn], ["", "INACTIVE", "9", "L1", "B", "2030-01-01"]);
-  same(drivers.driverRequestBody(f), { name: "A", status: "INACTIVE", licenceNo: "L1", licenceClass: "B", licenceIssuedOn: "2020-01-01", licenceExpiresOn: "2030-01-01", userId: 9 });
+test("driver form from DTO round-trips licence fields, ignores unknown gender values and never carries a password", () => {
+  const dto = { name: "A", gender: "X", status: "INACTIVE", userId: 9, licence: { number: "L1", licenceClass: "B", issuedOn: "2020-01-01", expiresOn: "2030-01-01" } };
+  const f = drivers.driverFormFrom(dto);
+  same([f.gender, f.status, f.password, f.licenceNo, f.licenceClass, f.licenceExpiresOn], ["", "INACTIVE", "", "L1", "B", "2030-01-01"]);
+  same(drivers.driverRequestBody(f, drivers.editContext(dto)), { name: "A", status: "INACTIVE", licenceNo: "L1", licenceClass: "B", licenceIssuedOn: "2020-01-01", licenceExpiresOn: "2030-01-01" });
 });
 
-test("assignment: vehicle required; optional start parsed as IST", () => {
-  assert.ok(drivers.validateAssignForm({ deviceId: "", from: "", replaceCurrent: false }).deviceId);
-  same(drivers.validateAssignForm({ deviceId: "7", from: "", replaceCurrent: false }), {});
-  same(drivers.assignRequestBody({ deviceId: "7", from: "", replaceCurrent: true }), { deviceId: 7, replaceCurrent: true });
-  same(drivers.assignRequestBody({ deviceId: "7", from: "2026-10-29T09:30", replaceCurrent: false }), { deviceId: 7, replaceCurrent: false, from: "2026-10-29T04:00:00.000Z" });
+test("assignment: vehicle and start required; start parsed as IST; open end sent as null", () => {
+  assert.ok(drivers.validateAssignForm({ deviceId: "", from: "", to: "", replaceCurrent: false }).deviceId);
+  assert.ok(drivers.validateAssignForm({ deviceId: "7", from: "", to: "", replaceCurrent: false }).from);
+  same(drivers.validateAssignForm({ deviceId: "7", from: "2026-10-29T09:30", to: "", replaceCurrent: false }), {});
+  same(drivers.assignRequestBody({ deviceId: "7", from: "2026-10-29T09:30", to: "", replaceCurrent: false }), { deviceId: 7, from: "2026-10-29T04:00:00.000Z", to: null, replaceCurrent: false });
 });
 
 // ── Dispatch & leave ────────────────────────────────────────────────────────

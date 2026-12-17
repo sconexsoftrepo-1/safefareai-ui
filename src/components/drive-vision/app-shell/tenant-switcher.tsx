@@ -18,24 +18,45 @@ import { ConfirmDialog } from "../shared/confirm-dialog";
 import { toast } from "../shared/toast-provider";
 import { matchTenant } from "../platform/tenant-management-model";
 
-/** After a tenant change, leave nested detail routes (a record of the previous tenant) for the screen root. */
+/**
+ * Routes that show ONE record (e.g. a device's detail page). After a tenant change that record belongs to the
+ * previous tenant, so the user is taken to the screen root. Every other route — screen roots, sub-screens, create
+ * forms, query strings — is kept as it is: the page content remounts for the new tenant (app-shell keys it by
+ * tenant scope), so it reloads its tenant data without any navigation.
+ */
+const RECORD_ROUTES = [`${SCREEN_ROUTES.vehicles}/detail`];
+
+/** After a tenant change, leave a record-detail route (a record of the previous tenant) for its screen root. */
 export function useAfterTenantChange() {
   const router = useRouter();
   const pathname = usePathname();
   return () => {
+    const path = pathname.replace(/\/+$/, "");
     const screen = screenForPath(pathname);
-    if (screen && pathname.replace(/\/+$/, "") !== SCREEN_ROUTES[screen]) router.replace(SCREEN_ROUTES[screen]);
+    if (screen && RECORD_ROUTES.some((r) => path === r || path.startsWith(`${r}/`))) router.replace(SCREEN_ROUTES[screen]);
   };
+}
+
+/** What a custom trigger needs to render itself. */
+export interface TenantSwitcherTriggerState {
+  /** "All tenants" or the selected tenant's name. */
+  label: string;
+  isTenantSelected: boolean;
+  /** A switch is in flight. */
+  pending: boolean;
 }
 
 export { matchTenant };
 
 /**
- * Top-bar tenant selector for the Safe-Fare Admin (platform === true + tenant.all only; hidden for
- * everyone else). Lists tenants from GET /platform/tenants when opened; selecting one calls
- * POST /platform/switch-tenant and only then changes the context.
+ * THE tenant selector for the Safe-Fare Admin (platform === true + tenant.all only; hidden for everyone
+ * else). Lists tenants from GET /platform/tenants when opened; selecting one calls POST /platform/switch-tenant
+ * and only then changes the one global context (useTenantContext), so every instance updates at once.
+ *
+ * Rendered in the top bar with its default trigger, and by page-level tenant notices with their own `trigger`
+ * (a "Select tenant" / "Change tenant" button): same popover, search, guards and switching — no navigation.
  */
-export function TenantSwitcher() {
+export function TenantSwitcher({ trigger, align = "end" }: { trigger?: (state: TenantSwitcherTriggerState) => React.ReactElement; align?: "start" | "center" | "end" } = {}) {
   const ctx = useTenantContext();
   const access = useAccess();
   const [open, setOpen] = useState(false);
@@ -82,22 +103,26 @@ export function TenantSwitcher() {
     <>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <button
-            type="button"
-            className={cn(
-              "inline-flex h-10 max-w-[44vw] min-w-10 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium shadow-card transition-colors focus-visible:ring-[3px] focus-visible:ring-brand/35 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:max-w-[220px]",
-              ctx.isTenantSelected ? "border-brand/40 bg-brand-soft text-brand-deep" : "border-line/60 bg-surface text-ink"
-            )}
-            aria-label={`Tenant context: ${label}. Change tenant`}
-            data-testid="tenant-switcher"
-          >
-            {pending ? <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden /> : ctx.isTenantSelected ? <Building2 className="size-4 shrink-0" aria-hidden /> : <Globe2 className="size-4 shrink-0" aria-hidden />}
-            <span className="truncate max-sm:hidden">{label}</span>
-            {ctx.isTenantSelected && ctx.selectedTenantCode ? <span className="truncate font-mono text-[11px] sm:hidden">{ctx.selectedTenantCode}</span> : null}
-            <ChevronDown className="size-3.5 shrink-0 opacity-60" aria-hidden />
-          </button>
+          {trigger ? (
+            trigger({ label, isTenantSelected: ctx.isTenantSelected, pending })
+          ) : (
+            <button
+              type="button"
+              className={cn(
+                "inline-flex h-10 max-w-[44vw] min-w-10 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium shadow-card transition-colors focus-visible:ring-[3px] focus-visible:ring-brand/35 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:max-w-[220px]",
+                ctx.isTenantSelected ? "border-brand/40 bg-brand-soft text-brand-deep" : "border-line/60 bg-surface text-ink"
+              )}
+              aria-label={`Tenant context: ${label}. Change tenant`}
+              data-testid="tenant-switcher"
+            >
+              {pending ? <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden /> : ctx.isTenantSelected ? <Building2 className="size-4 shrink-0" aria-hidden /> : <Globe2 className="size-4 shrink-0" aria-hidden />}
+              <span className="truncate max-sm:hidden">{label}</span>
+              {ctx.isTenantSelected && ctx.selectedTenantCode ? <span className="truncate font-mono text-[11px] sm:hidden">{ctx.selectedTenantCode}</span> : null}
+              <ChevronDown className="size-3.5 shrink-0 opacity-60" aria-hidden />
+            </button>
+          )}
         </PopoverTrigger>
-        <PopoverContent align="end" sideOffset={8} className="w-[min(92vw,340px)] p-0">
+        <PopoverContent align={align} sideOffset={8} className="w-[min(92vw,340px)] p-0">
           <div className="border-b border-line/70 p-3">
             <p className="text-[12px] font-semibold tracking-wide text-ink-subtle uppercase">Tenant context</p>
             <label className="mt-2 flex items-center gap-2 rounded-xl border border-line/70 bg-surface-muted px-3">
