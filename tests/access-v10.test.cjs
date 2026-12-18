@@ -283,7 +283,11 @@ test("sidebar highlight follows the section route; segment boundaries respected"
 test("server routePath mapping: only observed paths and the app's own routes; everything else unmapped", () => {
   same(p.routeForServerPath("/driver/shifts/"), { screen: "myWork", href: "/drive-vision/my-work/shifts" });
   same(p.routeForServerPath("/dashboard"), { screen: "overview", href: "/drive-vision/overview" });
-  same(p.routeForServerPath("/drive-vision/vehicles"), { screen: "vehicles", href: "/drive-vision/vehicles" });
+  // Backend V29 (2026-12-17): menu_key devices_assets, routePath /devices → the Devices & Assets screen.
+  same(p.routeForServerPath("/devices"), { screen: "vehicles", href: "/drive-vision/devices" });
+  same(p.routeForServerPath("/devices/"), { screen: "vehicles", href: "/drive-vision/devices" });
+  same(p.routeForServerPath("/drive-vision/devices"), { screen: "vehicles", href: "/drive-vision/devices" });
+  same(p.routeForServerPath("/vehicle-registry"), { screen: "vehicleRegistry", href: "/drive-vision/vehicle-registry" });
   assert.equal(p.routeForServerPath("/driver/notifications"), null);
-  for (const unknown of ["/vehicles", "/driver", "/driver/unknown", "/settings", "constructor", "/__proto__", "/drive-visionx/vehicles", null]) assert.equal(p.routeForServerPath(unknown), undefined, String(unknown));
+  for (const unknown of ["/vehicles", "/drive-vision/vehicles", "/driver", "/driver/unknown", "/settings", "constructor", "/__proto__", "/drive-visionx/vehicles", null]) assert.equal(p.routeForServerPath(unknown), undefined, String(unknown));
 });

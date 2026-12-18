@@ -34,7 +34,7 @@ const SEARCH_DEBOUNCE_MS = 350;
 export const WRITES_PENDING = "Moving and deleting devices and creating groups are disabled until write operations are approved.";
 
 /**
- * Devices & Assets (route /vehicles, server menu_key "vehicles_assets") on live BFF data.
+ * Devices & Assets (route /devices, server menu_key "devices_assets"; legacy /vehicles redirects) on live BFF data.
  * - Table: server-paged GET /devices with `keyword` and `groupId` (the API has no sort parameter, so columns aren't sortable).
  * - Expiry filter and asset tree need every device, so they fetch all pages and filter in the browser.
  * - Last report comes from GET /monitor/realtime for the devices on screen.
@@ -53,7 +53,7 @@ export function VehiclesPage() {
   const [expiry, setExpiry] = useState<ExpiryFilter>(initialExpiry === "soon" || initialExpiry === "expired" ? initialExpiry : "all");
   const [page, setPage] = useState(1);
   const createGate = useActionGate("devices.create");
-  // ?add=1 (from /vehicles/new) opens the form straight away when the user may register devices.
+  // ?add=1 (from /devices/new) opens the form straight away when the user may register devices.
   const [adding, setAdding] = useState(() => params.get("add") === "1");
 
   // Debounce typing so each keystroke doesn't hit the server; a new search starts at page 1.
@@ -148,10 +148,10 @@ export function VehiclesPage() {
             </Button>
             {createGate.allowed ? (
               <Button onClick={() => setAdding(true)} data-testid="add-vehicle">
-                <Plus /> Add vehicle
+                <Plus /> Add device
               </Button>
             ) : createGate.tenantBlocked ? (
-              <TenantRequiredButton label="Add vehicle" />
+              <TenantRequiredButton label="Add device" />
             ) : null}
           </>
         }

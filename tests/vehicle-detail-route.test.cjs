@@ -1,4 +1,4 @@
-// Vehicle detail as a static route (/drive-vision/vehicles/detail/?vehicleId=…) so the app can be
+// Vehicle detail as a static route (/drive-vision/devices/detail/?vehicleId=…) so the app can be
 // exported as static files: the id is read in the browser, every link goes through vehicleDetailHref,
 // and access stays behind the "vehicles" screen grant.
 const test = require("node:test");
@@ -19,10 +19,10 @@ const admin = computeAccess(readIdentity(IDENTITIES.tenantAdmin));
 const unmapped = computeAccess(readIdentity({ userId: 2, platform: false, roleCode: "UNMAPPED", permissions: [] }));
 
 test("vehicleDetailHref builds the static detail URL and encodes the id", () => {
-  assert.equal(vehicleDetailHref(469), "/drive-vision/vehicles/detail/?vehicleId=469");
-  assert.equal(vehicleDetailHref("469"), "/drive-vision/vehicles/detail/?vehicleId=469");
-  assert.equal(vehicleDetailHref("a b&c=d/e"), "/drive-vision/vehicles/detail/?vehicleId=a%20b%26c%3Dd%2Fe");
-  assert.equal(vehicleDetailHref(undefined), "/drive-vision/vehicles/detail/?vehicleId=", "no id → the not-found panel");
+  assert.equal(vehicleDetailHref(469), "/drive-vision/devices/detail/?vehicleId=469");
+  assert.equal(vehicleDetailHref("469"), "/drive-vision/devices/detail/?vehicleId=469");
+  assert.equal(vehicleDetailHref("a b&c=d/e"), "/drive-vision/devices/detail/?vehicleId=a%20b%26c%3Dd%2Fe");
+  assert.equal(vehicleDetailHref(undefined), "/drive-vision/devices/detail/?vehicleId=", "no id → the not-found panel");
 });
 
 test("the detail URL belongs to the vehicles screen: same access checks as before", () => {
@@ -36,7 +36,7 @@ test("the detail URL belongs to the vehicles screen: same access checks as befor
 });
 
 test("static route: Suspense around a client child that reads ?vehicleId= and passes it to VehicleDetail", () => {
-  const page = read("app/drive-vision/vehicles/detail/page.tsx");
+  const page = read("app/drive-vision/devices/detail/page.tsx");
   assert.match(page, /<Suspense fallback=\{<LoadingSkeleton[^>]*\/>\}>\s*<VehicleDetailRoute \/>\s*<\/Suspense>/);
   assert.match(page, /title: "Vehicle details"/);
   assert.doesNotMatch(page, /generateStaticParams|fleetService|fetch\(/, "nothing is fetched or enumerated at build time");
@@ -51,7 +51,7 @@ test("static route: Suspense around a client child that reads ?vehicleId= and pa
 
 test("the dynamic [vehicleId] route is gone and no source builds /vehicles/{id} links", () => {
   assert.equal(fs.existsSync(path.join(SRC, "app", "drive-vision", "vehicles", "[vehicleId]")), false);
-  assert.ok(fs.existsSync(path.join(SRC, "app", "drive-vision", "vehicles", "new", "page.tsx")), "/vehicles/new is unchanged");
+  assert.ok(fs.existsSync(path.join(SRC, "app", "drive-vision", "devices", "new", "page.tsx")), "/devices/new (V29; /vehicles/new redirects)");
   const offenders = [];
   (function walk(dir) {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

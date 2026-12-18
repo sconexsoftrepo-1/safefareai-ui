@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { ArrowUpRight, Bell, Building2, Cpu, Gauge, Globe2, Layers3, RefreshCw, ShieldAlert, Siren, UserRound, UsersRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { canAccessScreen, canViewWidget, dataScope, WIDGETS, type WidgetKey } from "@/features/drive-vision/access/access-policy";
+import { SCREEN_ROUTES, canAccessScreen, canViewWidget, dataScope, WIDGETS, type WidgetKey } from "@/features/drive-vision/access/access-policy";
 import { useAccess, useTenantContext } from "@/features/drive-vision/access/use-access";
 import { insightService } from "@/features/drive-vision/api/insight-service";
 import { fleetService } from "@/features/drive-vision/api/fleet-service";
@@ -143,9 +143,9 @@ export function PlatformDashboard() {
 
   const healthIssues: HealthIssue[] = [
     { label: "Stale > 24 h", value: serverCount(health?.staleOver24h), icon: Gauge, href: "/drive-vision/monitoring", note: "Server count" },
-    { label: "Low battery", value: serverCount(health?.lowBattery), icon: Gauge, href: "/drive-vision/vehicles", note: "Server count; threshold set by the server" },
-    { label: "Never online", value: serverCount(health?.neverOnline), icon: Gauge, href: "/drive-vision/vehicles" },
-    { label: "Service expired", value: serverCount(health?.expired), icon: Gauge, href: "/drive-vision/vehicles?expiry=expired" },
+    { label: "Low battery", value: serverCount(health?.lowBattery), icon: Gauge, href: SCREEN_ROUTES.vehicles, note: "Server count; threshold set by the server" },
+    { label: "Never online", value: serverCount(health?.neverOnline), icon: Gauge, href: SCREEN_ROUTES.vehicles },
+    { label: "Service expired", value: serverCount(health?.expired), icon: Gauge, href: `${SCREEN_ROUTES.vehicles}?expiry=expired` },
   ];
   const vehicleSegments =
     slices.length > 0
@@ -160,7 +160,7 @@ export function PlatformDashboard() {
   const links = [
     { screen: "overview" as const, label: "Fleet Overview", hint: "All-tenant fleet view", href: "/drive-vision/overview", icon: Gauge },
     { screen: "alerts" as const, label: "Alerts & Events", hint: "Review events", href: "/drive-vision/alerts", icon: Bell },
-    { screen: "vehicles" as const, label: "Vehicles", hint: "Devices & groups", href: "/drive-vision/vehicles", icon: Cpu },
+    { screen: "vehicles" as const, label: "Vehicles", hint: "Devices & groups", href: SCREEN_ROUTES.vehicles, icon: Cpu },
     { screen: "users" as const, label: "Users", hint: "Accounts & roles", href: "/drive-vision/users", icon: UsersRound },
   ].filter((l) => canAccessScreen(access, l.screen));
 

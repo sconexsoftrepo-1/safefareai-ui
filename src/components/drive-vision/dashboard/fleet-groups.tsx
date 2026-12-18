@@ -4,6 +4,7 @@ import Link from "next/link";
 import { motion } from "motion/react";
 import { ArrowUpRight, Cpu } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { SCREEN_ROUTES } from "@/features/drive-vision/access/access-policy";
 import { EASE_OUT } from "../shared/motion";
 import type { GroupCardData } from "./live-dashboard-model";
 
@@ -86,7 +87,7 @@ export function FleetGroups({ cards }: { cards: GroupCardData[] }) {
             transition={{ duration: 0.3, ease: EASE_OUT, delay: 0.1 + (i % 3) * 0.05 }}
             className="group/card flex flex-col rounded-card border border-line/60 bg-surface p-2.5 shadow-card transition-[box-shadow,transform,border-color] duration-[180ms] ease-dv hover:-translate-y-0.5 hover:border-line/80 hover:shadow-hover"
           >
-            <Link href={`/drive-vision/vehicles?group=${c.id}`} className="block rounded-inner focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none" aria-label={`${c.name}: view vehicles`}>
+            <Link href={`${SCREEN_ROUTES.vehicles}?group=${c.id}`} className="block rounded-inner focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none" aria-label={`${c.name}: view vehicles`}>
               <div className={cn("h-[98px] overflow-hidden rounded-inner px-6 pt-2.5", tone.bg)}>
                 <VehicleIllustration shape={shapeFor(c.name)} ink={tone.ink} dot={tone.dot} />
               </div>

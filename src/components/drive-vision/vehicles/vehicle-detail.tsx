@@ -8,7 +8,7 @@ import { fleetService } from "@/features/drive-vision/api/fleet-service";
 import { isApiError } from "@/features/drive-vision/api/errors";
 import { useApiQuery } from "@/features/drive-vision/hooks/use-api-query";
 import { dayRangeLabel, dayRangeQuery, type DayRangeValue } from "@/features/drive-vision/utils/time";
-import { reachableHref } from "@/features/drive-vision/access/access-policy";
+import { SCREEN_ROUTES, reachableHref } from "@/features/drive-vision/access/access-policy";
 import { formatDate, formatDateTime, formatNumber, formatRelative } from "@/features/drive-vision/utils/format";
 import { PageHeader } from "../shared/page-header";
 import { Panel, PanelHeader } from "../shared/panel";
@@ -43,7 +43,7 @@ function NotFound({ message }: { message: string }) {
         description={message}
         action={
           <Button asChild variant="outline">
-            <Link href="/drive-vision/vehicles">
+            <Link href={SCREEN_ROUTES.vehicles}>
               <ArrowLeft /> Back to Devices &amp; Assets
             </Link>
           </Button>
@@ -106,7 +106,7 @@ function LiveVehicleDetail({ id }: { id: number }) {
 
   return (
     <div>
-      <Link href="/drive-vision/vehicles" className="mb-3 inline-flex items-center gap-1 text-[13px] text-ink-muted hover:text-ink">
+      <Link href={SCREEN_ROUTES.vehicles} className="mb-3 inline-flex items-center gap-1 text-[13px] text-ink-muted hover:text-ink">
         <ArrowLeft className="size-3.5" /> All devices
       </Link>
       <PageHeader

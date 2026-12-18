@@ -1,4 +1,5 @@
 import type { LoginRequest } from "@/features/drive-vision/api/types";
+import { legacyRouteRedirect } from "@/features/drive-vision/access/access-policy";
 
 /**
  * Sign-in form model (V10 LoginRequest). Pure, so the payload rules are unit-tested.
@@ -51,7 +52,7 @@ export function buildLoginRequest(mode: LoginMode, form: LoginForm): LoginReques
 
 /**
  * The page to come back to after signing in: the path plus its complete query string (`location.search`),
- * so e.g. /drive-vision/vehicles/detail/?vehicleId=469 keeps its vehicle. The query is kept exactly as the
+ * so e.g. /drive-vision/devices/detail/?vehicleId=469 keeps its vehicle. The query is kept exactly as the
  * browser has it (already percent-encoded); it is not decoded or re-encoded here.
  */
 export function loginReturnPath(pathname: string, search: string): string {
@@ -70,7 +71,14 @@ export function loginHref(next: string, reason?: "expired"): string {
   return `/login?${params}`;
 }
 
-/** Only same-app paths are accepted as a post-login destination (no open redirects). */
+/**
+ * Only same-app paths are accepted as a post-login destination (no open redirects). A legacy route (e.g. a
+ * bookmarked /drive-vision/vehicles/detail/?vehicleId=469) is upgraded to its current route, query kept, so the
+ * permission check that follows sees a real screen.
+ */
 export function safeNext(raw: string | null): string | null {
-  return raw && raw.startsWith("/drive-vision") && !raw.startsWith("//") ? raw : null;
+  if (!raw || !raw.startsWith("/drive-vision") || raw.startsWith("//")) return null;
+  const cut = raw.search(/[?#]/);
+  const legacy = legacyRouteRedirect(cut === -1 ? raw : raw.slice(0, cut));
+  return legacy ? `${legacy}${cut === -1 ? "" : raw.slice(cut)}` : raw;
 }

@@ -13,7 +13,7 @@ import { accountService } from "@/features/drive-vision/api/account-service";
 import { insightService } from "@/features/drive-vision/api/insight-service";
 import { reminderDaysFrom } from "../settings/settings-model";
 import { useAuth } from "@/features/drive-vision/store/auth-store";
-import { dataScope } from "@/features/drive-vision/access/access-policy";
+import { SCREEN_ROUTES, dataScope } from "@/features/drive-vision/access/access-policy";
 import { useAccess, useTenantContext } from "@/features/drive-vision/access/use-access";
 import { reachableHref } from "@/features/drive-vision/access/access-policy";
 import { activityAlertHref } from "./activity-links";
@@ -39,7 +39,7 @@ import { CURRENT_REPORT_MS, EXPIRING_DAYS, LOW_BATTERY_PCT, deviceReminders, dev
 
 const QUICK_LINKS = [
   { label: "Live Monitoring", hint: "Map & vehicle status", href: "/drive-vision/monitoring", icon: Radar, tone: "bg-powder" },
-  { label: "Devices & Assets", hint: "Devices & groups", href: "/drive-vision/vehicles", icon: Truck, tone: "bg-powder" },
+  { label: "Devices & Assets", hint: "Devices & groups", href: SCREEN_ROUTES.vehicles, icon: Truck, tone: "bg-powder" },
   { label: "Historical Video", hint: "Camera playback", href: "/drive-vision/video", icon: Cctv, tone: "bg-powder" },
   { label: "Trips", hint: "Routes & playback", href: "/drive-vision/trips", icon: Route, tone: "bg-peach" },
   { label: "Alerts", hint: "Events to review", href: "/drive-vision/alerts", icon: Bell, tone: "bg-brand-soft" },
@@ -153,7 +153,7 @@ export function FleetOverview() {
       note: `≤ ${EXPIRING_DAYS} days`,
       tone: stats.expiringSoon ? "text-warning" : "text-success",
       dot: "bg-warning",
-      href: "/drive-vision/vehicles?expiry=soon",
+      href: `${SCREEN_ROUTES.vehicles}?expiry=soon`,
     },
   ];
 
@@ -163,15 +163,15 @@ export function FleetOverview() {
   const healthIssues: HealthIssue[] = health
     ? [
         { label: "Stale > 24 h", value: num(health.staleOver24h), icon: Clock, href: "/drive-vision/monitoring", note: "No report for over 24 hours (server count)" },
-        { label: "Low battery", value: num(health.lowBattery), icon: BatteryLow, href: "/drive-vision/vehicles", note: "Server count; threshold set by the server" },
-        { label: "Never online", value: num(health.neverOnline), icon: WifiOff, href: "/drive-vision/vehicles" },
-        { label: "Service expired", value: num(health.expired), icon: CalendarX2, href: "/drive-vision/vehicles?expiry=expired" },
+        { label: "Low battery", value: num(health.lowBattery), icon: BatteryLow, href: SCREEN_ROUTES.vehicles, note: "Server count; threshold set by the server" },
+        { label: "Never online", value: num(health.neverOnline), icon: WifiOff, href: SCREEN_ROUTES.vehicles },
+        { label: "Service expired", value: num(health.expired), icon: CalendarX2, href: `${SCREEN_ROUTES.vehicles}?expiry=expired` },
       ]
     : [
         { label: "Stale GPS > 1 h", value: states ? stats.staleGps : null, icon: Clock, href: "/drive-vision/monitoring", note: "Latest device report older than 1 hour" },
-        { label: `Battery < ${LOW_BATTERY_PCT}%`, value: states ? stats.lowBattery : null, icon: BatteryLow, href: "/drive-vision/vehicles" },
+        { label: `Battery < ${LOW_BATTERY_PCT}%`, value: states ? stats.lowBattery : null, icon: BatteryLow, href: SCREEN_ROUTES.vehicles },
         { label: "No GPS fix", value: null, icon: SatelliteDish, href: "/drive-vision/monitoring", note: "Not available: the API's positionMode codes aren't documented" },
-        { label: "Service expired", value: devices ? stats.expired : null, icon: CalendarX2, href: "/drive-vision/vehicles?expiry=expired" },
+        { label: "Service expired", value: devices ? stats.expired : null, icon: CalendarX2, href: `${SCREEN_ROUTES.vehicles}?expiry=expired` },
       ];
 
   return (
@@ -246,7 +246,7 @@ export function FleetOverview() {
                     </Link>
                   </Button>
                   <Button asChild variant="outline">
-                    <Link href="/drive-vision/vehicles">
+                    <Link href={SCREEN_ROUTES.vehicles}>
                       <Truck /> Devices &amp; Assets
                     </Link>
                   </Button>

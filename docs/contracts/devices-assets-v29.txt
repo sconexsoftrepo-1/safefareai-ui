@@ -1,0 +1,21 @@
+DEVICES & ASSETS — BACKEND V29 MENU-KEY AND ROUTE MIGRATION (live 2026-12-17)
+Supersedes the "vehicles_assets" / "/vehicles" values in role-menu-permission-api.txt and the evidence captures.
+
+  menu id      7 (unchanged)
+  menuKey      vehicles_assets  →  devices_assets
+  routePath    /vehicles        →  /devices
+  operations   GET /api/v1/screens/devices_assets/operations (old key no longer valid)
+  Returned by  POST /auth/login, GET /me/menus, GET /me/permissions (screens), GET /roles/permission-matrix,
+               GET|PUT /roles/{id}/menu-permissions, GET /screens, GET /menus, GET /menus/7
+  Unchanged    permission codes (device.*, group.*, maintenance.*, renewal.manage); the first resource row is
+               still labelled "Vehicles"; device / group / maintenance / renewal API endpoints and payloads.
+  Not affected the Vehicles registry: menuKey "vehicles", title "Vehicles", routePath /vehicle-registry, vehicle.read.
+
+FRONTEND (src/features/drive-vision/access/access-policy.ts)
+  SERVER_ROUTE_PATHS["/devices"] → screen "vehicles" (internal screen key, unchanged) at /drive-vision/devices.
+  SCREEN_ROUTES.vehicles = /drive-vision/devices; /drive-vision/devices/commands stays Device commands.
+  Legacy /drive-vision/vehicles[/detail|/new] → /drive-vision/devices[/…] (LEGACY_ROUTE_PREFIXES; RouteGuard keeps
+  the query; login `next` is upgraded too). Static export: the old pages render nothing, no server redirects.
+  Menu keys are read from the server; the frontend matches fleet screens by routePath and holds no menu key.
+  PUT /roles/{id}/menu-permissions sends { permissionCodes } only — no menu key is sent.
+  GET /screens/{key}/operations is not called by this frontend (operations come from GET /me/permissions).

@@ -19,19 +19,35 @@ const platform = p.computeAccess(readIdentity(IDENTITIES.platformAdmin));
 const unmapped = p.computeAccess(readIdentity({ userId: 2, platform: false, roleCode: "UNMAPPED", permissions: [] }));
 const DEVICES = "/drive-vision/devices";
 const COMMANDS = "/drive-vision/devices/commands";
+const LEGACY = "/drive-vision/vehicles";
 
-test("/drive-vision/devices opens Device commands for every user; commands itself never redirects (no loop)", () => {
+test("backend V29: /drive-vision/devices is the Devices & Assets screen; Device commands keeps its own route; no loops", () => {
   for (const a of [admin, platform, unmapped]) {
-    assert.equal(p.landingRedirect(a, DEVICES), COMMANDS);
-    assert.equal(p.landingRedirect(a, `${DEVICES}/`), COMMANDS);
+    assert.equal(p.landingRedirect(a, DEVICES), null, "a real screen: never rewritten");
     assert.equal(p.landingRedirect(a, COMMANDS), null);
   }
-  // RouteGuard computes the landing only for a "forbidden" decision, which needs a loaded session.
-  same(p.decideRoute("authenticated", admin, DEVICES), { kind: "forbidden", screen: null, reason: "unknown-route" });
+  same(p.decideRoute("authenticated", admin, DEVICES), { kind: "allow", screen: "vehicles" });
+  same(p.decideRoute("authenticated", admin, COMMANDS).screen, "commands");
   same(p.decideRoute("unknown", admin, DEVICES), { kind: "checking" });
   same(p.decideRoute("unauthenticated", admin, DEVICES), { kind: "login", next: DEVICES });
   // Device commands keeps its own grant: no grant → the access-denied panel, as before.
   assert.equal(p.decideRoute("authenticated", unmapped, COMMANDS).kind, "forbidden");
+  // Without device.read, Devices & Assets is denied (not redirected).
+  same(p.decideRoute("authenticated", unmapped, DEVICES).kind, "forbidden");
+});
+
+test("legacy /drive-vision/vehicles[/…] redirects to /drive-vision/devices[/…] for every user, once permissions load", () => {
+  for (const a of [admin, platform, unmapped]) {
+    assert.equal(p.landingRedirect(a, LEGACY), DEVICES);
+    assert.equal(p.landingRedirect(a, `${LEGACY}/`), `${DEVICES}/`);
+    assert.equal(p.landingRedirect(a, `${LEGACY}/detail/`), `${DEVICES}/detail/`);
+    assert.equal(p.landingRedirect(a, `${LEGACY}/new`), `${DEVICES}/new`);
+    assert.equal(p.landingRedirect(a, p.landingRedirect(a, LEGACY)), null, "the target never redirects again (no loop)");
+  }
+  same(p.decideRoute("authenticated", admin, LEGACY), { kind: "forbidden", screen: null, reason: "unknown-route" });
+  assert.equal(p.landingRedirect(admin, "/drive-vision/vehicle-registry"), null, "the Vehicles registry is never touched");
+  assert.equal(p.legacyRouteRedirect("/drive-vision/vehiclesx"), null, "whole segments only");
+  for (const f of ["vehicles/page.tsx", "vehicles/detail/page.tsx", "vehicles/new/page.tsx"]) assert.match(read(`src/app/drive-vision/${f}`), /return null;/, f);
 });
 
 test("the role-based /drive-vision landing is unchanged", () => {
@@ -49,7 +65,8 @@ test("no server redirect() remains under src/app; the redirect-only pages render
     }
   })(path.join(ROOT, "src", "app"));
   same(offenders, []);
-  assert.match(read("src/app/drive-vision/devices/page.tsx"), /return null;/);
+  assert.match(read("src/app/drive-vision/vehicles/page.tsx"), /return null;/);
+  assert.match(read("src/app/drive-vision/devices/page.tsx"), /<VehiclesPage \/>/, "/devices renders the existing Devices & Assets screen");
   // `/` is the public website: no redirect and no session there.
   assert.match(read("src/app/page.tsx"), /<LandingPage \/>/);
 });

@@ -54,7 +54,7 @@ type Tab = "all" | "available";
 type StatusFilter = "all" | "ACTIVE" | "INACTIVE";
 type DeviceFilter = "all" | "fitted" | "none";
 
-/** Device detail lives on the devices screen ("Devices & Assets", route /vehicles). */
+/** Device detail lives on the devices screen ("Devices & Assets", route /devices). */
 const deviceHref = (id: number) => vehicleDetailHref(id);
 
 function VehicleStatusBadge({ status }: { status?: string }) {

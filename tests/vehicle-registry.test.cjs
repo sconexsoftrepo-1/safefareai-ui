@@ -114,7 +114,7 @@ test("VR contract: operations marked off-spec really are absent from V10; route 
   same([...VEHICLE_CODES], ["vehicle.read", "vehicle.create", "vehicle.update", "vehicle.delete"]);
   assert.equal(p.SCREEN_ROUTES.vehicleRegistry, "/drive-vision/vehicle-registry");
   assert.equal(p.screenForPath("/drive-vision/vehicle-registry"), "vehicleRegistry");
-  assert.equal(p.screenForPath("/drive-vision/vehicles"), "vehicles", "the devices screen is unchanged");
+  assert.equal(p.screenForPath("/drive-vision/devices"), "vehicles", "the devices screen (V29 route /devices)");
   same(p.routeForServerPath("/vehicle-registry"), { screen: "vehicleRegistry", href: "/drive-vision/vehicle-registry" });
 });
 

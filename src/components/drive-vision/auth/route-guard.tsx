@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { CircleSlash, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { decideRoute, homeScreen, landingRedirect, revokedRouteRedirect } from "@/features/drive-vision/access/access-policy";
+import { decideRoute, homeScreen, landingRedirect, legacyRouteRedirect, revokedRouteRedirect } from "@/features/drive-vision/access/access-policy";
 import { useAccess } from "@/features/drive-vision/access/use-access";
 import { signOut, useAuth } from "@/features/drive-vision/store/auth-store";
 import { ALL_NAV_ITEMS } from "../navigation/nav-config";
@@ -25,8 +25,11 @@ export function RouteGuard({ children }: { children: React.ReactNode }) {
   // Generic entry points resolve to this user's own default; nothing is rendered until they do.
   const landing = decision.kind === "forbidden" ? landingRedirect(access, pathname) : null;
   useEffect(() => {
-    if (landing) router.replace(landing);
-  }, [landing, router]);
+    if (!landing) return;
+    // A legacy route (e.g. /drive-vision/vehicles/detail/?vehicleId=…) keeps its query and hash on the new route.
+    if (legacyRouteRedirect(pathname) !== null) router.replace(`${landing}${window.location.search}${window.location.hash}`);
+    else router.replace(landing);
+  }, [landing, pathname, router]);
 
   // The page this user had open: if a permission re-read takes it away, they move to their default instead of a dead end.
   const openPath = useRef<string | null>(null);
@@ -48,7 +51,7 @@ export function RouteGuard({ children }: { children: React.ReactNode }) {
 
 /**
  * The branded "not found" / "no access" panel. Also rendered by app/not-found.tsx (and app/drive-vision/not-found.tsx) for
- * paths under an allowed screen that match no page (e.g. /drive-vision/vehicles/1/x).
+ * paths under an allowed screen that match no page (e.g. /drive-vision/devices/1/x).
  */
 export function AccessStatePanel({ reason }: { reason: "unknown-route" | "no-permissions" | "no-access" }) {
   const access = useAccess();

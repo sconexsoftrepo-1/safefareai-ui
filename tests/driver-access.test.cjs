@@ -55,10 +55,13 @@ test("hostile server screens can't point a driver at a fleet page or add unknown
 test("typed URLs: a driver is redirected only from the generic landing; fleet screens stay denied", () => {
   assert.equal(p.landingRedirect(driver, "/drive-vision"), "/drive-vision/my-work");
   assert.equal(p.landingRedirect(driver, "/drive-vision/overview/"), "/drive-vision/my-work");
-  for (const url of ["/drive-vision/users", "/drive-vision/drivers?driver=1", "/drive-vision/vehicles/1", "/drive-vision/dispatch", "/drive-vision/settings", "/drive-vision/nope"]) {
+  for (const url of ["/drive-vision/users", "/drive-vision/drivers?driver=1", "/drive-vision/devices/1", "/drive-vision/dispatch", "/drive-vision/settings", "/drive-vision/nope"]) {
     assert.equal(p.decideRoute("authenticated", driver, url).kind, "forbidden", url);
     assert.equal(p.landingRedirect(driver, url), null, url);
   }
+  // A legacy /vehicles URL is only moved to its /devices equivalent, which stays denied for a driver.
+  assert.equal(p.landingRedirect(driver, "/drive-vision/vehicles/1"), "/drive-vision/devices/1");
+  assert.equal(p.decideRoute("authenticated", driver, "/drive-vision/devices/1").kind, "forbidden");
 });
 
 test("a driver without driver.app or own.data.read gets no driver app and no sidebar", () => {

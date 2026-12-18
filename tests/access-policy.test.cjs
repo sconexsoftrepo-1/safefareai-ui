@@ -116,14 +116,17 @@ test("server screens never widen access: an unmapped or foreign routePath opens 
 test("screenForPath matches whole segments and nested routes", () => {
   assert.equal(screenForPath("/drive-vision/overview"), "overview");
   assert.equal(screenForPath("/drive-vision/overview/"), "overview");
-  assert.equal(screenForPath("/drive-vision/vehicles/123"), "vehicles");
-  assert.equal(screenForPath("/drive-vision/vehicles/new"), "vehicles");
+  // Backend V29: Devices & Assets lives at /devices; Device commands keeps its longer, nested route.
+  assert.equal(screenForPath("/drive-vision/devices/123"), "vehicles");
+  assert.equal(screenForPath("/drive-vision/devices/new"), "vehicles");
   assert.equal(screenForPath("/drive-vision/devices/commands"), "commands");
+  assert.equal(screenForPath("/drive-vision/devices"), "vehicles");
+  assert.equal(screenForPath("/drive-vision/vehicles"), null, "legacy route: redirect-only, no screen");
+  assert.equal(screenForPath("/drive-vision/vehicle-registry"), "vehicleRegistry");
   assert.equal(screenForPath("/drive-vision/drivers?driver=d1"), "drivers");
   assert.equal(screenForPath("/drive-vision/workforce?tab=leave"), "workforce");
   assert.equal(screenForPath("/drive-vision/my-work/shifts"), "myWork");
   assert.equal(screenForPath("/drive-vision/overviewx"), null);
-  assert.equal(screenForPath("/drive-vision/devices"), null);
   assert.equal(screenForPath("/drive-vision"), null);
   assert.equal(screenForPath("/drive-vision/unknown"), null);
   assert.equal(screenForPath("/other/overview"), null);
@@ -135,7 +138,7 @@ test("decideRoute: authentication first, then deny by default", () => {
   same(decideRoute("unknown", admin, "/drive-vision/alerts"), { kind: "checking" });
   same(decideRoute("unauthenticated", NO_ACCESS, "/drive-vision/alerts"), { kind: "login", next: "/drive-vision/alerts" });
   same(decideRoute("error", admin, "/drive-vision/alerts"), { kind: "session-error" });
-  same(decideRoute("authenticated", admin, "/drive-vision/vehicles/9"), { kind: "allow", screen: "vehicles" });
+  same(decideRoute("authenticated", admin, "/drive-vision/devices/9"), { kind: "allow", screen: "vehicles" });
   same(decideRoute("authenticated", admin, "/drive-vision/nope"), { kind: "forbidden", screen: null, reason: "unknown-route" });
   // Signed in with no identity at all → no permissions.
   same(decideRoute("authenticated", NO_ACCESS, "/drive-vision/overview"), { kind: "forbidden", screen: "overview", reason: "no-permissions" });
@@ -195,7 +198,7 @@ test("navigation and route authorisation agree for every screen and identity", (
 
 test("search hides records and pages the user can't open; records need the recordSearch feature", () => {
   const pages = [{ href: "/drive-vision/alerts" }, { href: "/drive-vision/users" }];
-  const records = [{ href: "/drive-vision/vehicles/v1" }, { href: "/drive-vision/drivers?driver=d1" }, { href: "/drive-vision/alerts?alarm=a1" }, { href: null }];
+  const records = [{ href: "/drive-vision/devices/v1" }, { href: "/drive-vision/drivers?driver=d1" }, { href: "/drive-vision/alerts?alarm=a1" }, { href: null }];
   same(visibleSearchResults(access(IDENTITIES.tenantAdmin), pages, records), { pages, records: records.slice(0, 3) });
   same(visibleSearchResults(NO_ACCESS, pages, records), { pages: [], records: [] });
   // alarm.read opens Alerts, but record search needs device.read (GET /search).
@@ -204,6 +207,6 @@ test("search hides records and pages the user can't open; records need the recor
   same(visibleSearchResults(alertsOnly, pages, records), { pages: [{ href: "/drive-vision/alerts" }], records: [] });
   // With the feature, records still need an openable target screen.
   const searcher = withPerms(["alarm.read", "device.read"]);
-  same(visibleSearchResults(searcher, pages, records).records, [{ href: "/drive-vision/vehicles/v1" }, { href: "/drive-vision/alerts?alarm=a1" }]);
+  same(visibleSearchResults(searcher, pages, records).records, [{ href: "/drive-vision/devices/v1" }, { href: "/drive-vision/alerts?alarm=a1" }]);
   same(visibleSearchResults(access(IDENTITIES.tenantAdmin), [{ href: "/drive-vision/nope" }], [{ href: "https://evil.test/drive-vision/alerts" }]), { pages: [], records: [] });
 });
