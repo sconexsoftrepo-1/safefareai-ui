@@ -19,9 +19,9 @@ export function Breadcrumbs() {
 
   if (item && pathname !== item.href) {
     const rest = pathname.slice(item.href.length + 1);
-    if (rest === "new") crumbs.push({ label: "Add vehicle" });
+    if (rest === "new") crumbs.push({ label: "Add device" });
     // The device name is the page title; the crumb stays generic so it needs no extra lookup.
-    else if (item.href.endsWith("/vehicles")) crumbs.push({ label: "Vehicle details" });
+    else if (item.screen === "vehicles") crumbs.push({ label: "Device details" });
   }
 
   return (

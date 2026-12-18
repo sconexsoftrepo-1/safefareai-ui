@@ -26,20 +26,20 @@ const future = (h) => {
 
 // ── Assignment form, review and end ─────────────────────────────────────────
 
-test("P8 assign form: deviceId required; from/to valid; to after from (or in the future without from); body follows AssignRequest", () => {
+test("P8 assign form: deviceId and start required; from/to valid; to after from; body follows AssignRequest (open end = null)", () => {
   assert.ok(m.validateAssignForm({ ...m.EMPTY_ASSIGN_FORM }).deviceId, "vehicle required");
-  same(m.validateAssignForm({ deviceId: "7", from: "", to: "", replaceCurrent: false }), {});
+  same(m.validateAssignForm({ deviceId: "7", from: "2026-11-02T10:00", to: "", replaceCurrent: false }), {});
   assert.ok(m.validateAssignForm({ deviceId: "7", from: "2026-11-02T10:00", to: "2026-11-02T09:00", replaceCurrent: false }).to, "end before start");
-  assert.ok(m.validateAssignForm({ deviceId: "7", from: "", to: "2020-01-01T00:00", replaceCurrent: false }).to, "end in the past without a start");
+  assert.ok(m.validateAssignForm({ deviceId: "7", from: "", to: "", replaceCurrent: false }).from, "start required");
   assert.ok(m.validateAssignForm({ deviceId: "7", from: "nope", to: "", replaceCurrent: false }).from);
-  same(m.validateAssignForm({ deviceId: "7", from: "", to: future(2), replaceCurrent: false }), {});
+  same(m.validateAssignForm({ deviceId: "7", from: future(1), to: future(2), replaceCurrent: false }), {});
   same(m.assignRequestBody({ deviceId: "7", from: "2026-11-02T10:00", to: "2026-11-02T18:30", replaceCurrent: true }), {
     deviceId: 7,
-    replaceCurrent: true,
     from: "2026-11-02T04:30:00.000Z",
     to: "2026-11-02T13:00:00.000Z",
+    replaceCurrent: true,
   });
-  same(m.assignRequestBody({ deviceId: "7", from: "", to: "", replaceCurrent: false }), { deviceId: 7, replaceCurrent: false }, "blank times aren't sent");
+  same(m.assignRequestBody({ deviceId: "7", from: "2026-11-02T10:00", to: "", replaceCurrent: false }), { deviceId: 7, from: "2026-11-02T04:30:00.000Z", to: null, replaceCurrent: false }, "open-ended: to is null");
 });
 
 test("P8 review: lists the driver's and the vehicle's active assignments; replacement needs acknowledgement; no rule is invented", () => {
@@ -156,7 +156,7 @@ test("P8 authorization: secondary reads have their own codes, so they aren't req
   const page = read("components/drive-vision/drivers/drivers-page.tsx");
   assert.match(page, /const scoreQ = useApiQuery\(id !== null && safetyAllowed \?/, "safety score gated");
   assert.match(page, /const eventsQ = useApiQuery\(id !== null && safetyAllowed \?/, "safety events gated");
-  assert.match(page, /pending\?\.kind === "assign" && can\.devices \?/);
+  assert.match(page, /pending\?\.kind === "assign" && can\.vehicles \?/, "available vehicles fetched only for the assign dialog, with vehicle.read");
   assert.match(page, /chosenDevice !== null && can\.deviceAssignments \?/);
   assert.match(read("components/drive-vision/vehicles/vehicle-operations.tsx"), /useApiQuery\(canAssignments \?/);
 });

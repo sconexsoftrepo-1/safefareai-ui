@@ -332,7 +332,8 @@ export interface FleetNotification {
 export type DateRangeKey = "today" | "7d" | "30d";
 
 export interface DateRange {
-  key: DateRangeKey;
+  /** The quick-pick preset, or "custom" for user-chosen calendar days. */
+  key: DateRangeKey | "custom";
   from: Date;
   to: Date;
   label: string;

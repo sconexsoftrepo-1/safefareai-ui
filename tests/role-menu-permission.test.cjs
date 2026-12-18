@@ -36,8 +36,8 @@ const operatorDto = () => ({
     { menuId: 4, menuKey: "dashboard", title: "Fleet Overview", icon: "layout-dashboard", parentId: null, sortOrder: 10, access: cell("device.read", true), resources: [row("Fleet overview", { view: cell("device.read", true) })] },
     {
       menuId: 7,
-      menuKey: "vehicles_assets",
-      title: "Vehicles & Assets",
+      menuKey: "devices_assets",
+      title: "Devices & Assets",
       parentId: null,
       sortOrder: 40,
       access: cell("device.read", true),
@@ -95,14 +95,14 @@ test("#7 null cells stay null in the grid: they have no code; a cell without a c
 });
 
 test("menus: built from the response, children under their parent, siblings by sortOrder, a null access or no resources handled", () => {
-  same(G.menus.map((x) => x.menuKey), ["dashboard", "vehicles_assets", "sensors", "alerts_events", "only_module", "open_menu"], "the contract's example order 60 before 47 is sorted");
+  same(G.menus.map((x) => x.menuKey), ["dashboard", "devices_assets", "sensors", "alerts_events", "only_module", "open_menu"], "the contract's example order 60 before 47 is sorted");
   assert.equal(menu(G, "open_menu").access, null);
   same(menu(G, "only_module").resources, []);
   const dto = operatorDto();
   dto.menus.push({ menuId: 80, menuKey: "child", title: "Child", parentId: 7, sortOrder: 1, access: cell("c.read"), resources: [] });
   dto.menus.push({ menuId: 81, menuKey: "orphan", title: "Orphan", parentId: 999, sortOrder: 5, access: cell("o.read"), resources: [] });
   const g = grid(dto);
-  same(g.menus.map((x) => x.menuKey), ["orphan", "dashboard", "vehicles_assets", "child", "sensors", "alerts_events", "only_module", "open_menu"]);
+  same(g.menus.map((x) => x.menuKey), ["orphan", "dashboard", "devices_assets", "child", "sensors", "alerts_events", "only_module", "open_menu"]);
   assert.equal(menu(g, "child").depth, 1);
   same(m.readGrid(undefined).menus, []);
   same(grid({ menus: "junk", otherPermissionCodes: 5 }).otherPermissionCodes, []);
@@ -112,7 +112,7 @@ test("menus: built from the response, children under their parent, siblings by s
 test("the UI has no hardcoded menu names, resource names or permission codes for the grid", () => {
   for (const f of ["components/drive-vision/platform/role-permission-matrix.tsx", "components/drive-vision/platform/role-menu-permission-model.ts"]) {
     const src = read(f);
-    assert.doesNotMatch(src, /"(?:device|alarm|group|maintenance|video|sensor|driver)\.[a-z.]+"|Vehicles & Assets|Device groups|vehicles_assets|"ADMIN"/, f);
+    assert.doesNotMatch(src, /"(?:device|alarm|group|maintenance|video|sensor|driver)\.[a-z.]+"|Vehicles & Assets|Devices & Assets|Device groups|vehicles_assets|devices_assets|"ADMIN"/, f);
   }
 });
 
@@ -137,7 +137,7 @@ test("#8 a shared code with one read-only box: each box keeps its own flag, and 
   const g = grid(dto);
   const s = sel(g);
   const dash = menu(g, "dashboard");
-  const vehicles = menu(g, "vehicles_assets");
+  const vehicles = menu(g, "devices_assets");
   assert.equal(m.cellDisabled(vehicles.resources[0].view, { locked: false }), true, "the read-only box");
   assert.equal(m.cellDisabled(dash.resources[0].view, { locked: false }), false, "the editable box of the same code");
   const off = m.setPermission(g, s, "device.read", false);
@@ -173,7 +173,7 @@ test("#9 re-ticking a module grants nothing else and gives the boxes back to the
 test("#9 + #8 a module code shared by several menus closes all of them; unticking its View box is the same permission", () => {
   for (const code of ["device.read"]) {
     const next = m.setPermission(G, sel(), code, false);
-    for (const key of ["dashboard", "vehicles_assets"]) assert.equal(off(G, key, next), true, key);
+    for (const key of ["dashboard", "devices_assets"]) assert.equal(off(G, key, next), true, key);
     for (const c of ["group.read", "maintenance.read"]) assert.equal(next.has(c), false, `${c}: belongs to the closed menu`);
     assert.equal(next.has("alarm.read"), true, "menus on other codes stay");
   }
@@ -322,7 +322,7 @@ test("#17 a grid of another tenant or role is refused, never shown", () => {
 });
 
 test("search matches menu titles, resource labels and codes", () => {
-  same(m.filterMenus(G.menus, "renewal").map((x) => x.menuKey), ["vehicles_assets"]);
+  same(m.filterMenus(G.menus, "renewal").map((x) => x.menuKey), ["devices_assets"]);
   same(m.filterMenus(G.menus, "HANDLE").map((x) => x.menuKey), ["alerts_events"]);
   assert.equal(m.filterMenus(G.menus, "  ").length, G.menus.length);
 });
@@ -683,10 +683,10 @@ test("impact of a shared code: the code, the module it was unticked in and every
   const impact = m.removalImpact(G, start, "device.read", menu(G, "dashboard"));
   assert.equal(impact.code, "device.read");
   assert.equal(impact.origin, "Fleet Overview");
-  same(impact.removed[0], { code: "device.read", modules: ["Vehicles & Assets"] });
+  same(impact.removed[0], { code: "device.read", modules: ["Devices & Assets"] });
   same(impact.removed.map((r) => r.code), ["device.read", "group.read", "maintenance.read"]);
-  same(impact.affected, ["Vehicles & Assets"]);
-  same(impact.closed, ["Vehicles & Assets"]);
+  same(impact.affected, ["Devices & Assets"]);
+  same(impact.closed, ["Devices & Assets"]);
   same([...start], before, "cancelling leaves the selection as it was");
   const after = m.setPermission(G, start, "device.read", false);
   same([...impact.next].sort(), [...after].sort(), "confirming applies the existing removal");
@@ -713,7 +713,7 @@ test("impact: a removal staying inside one module has no other module, so it nee
   same(impact.affected, []);
   same(impact.closed, []);
   same(impact.removed, [{ code: "only.read", modules: [] }]);
-  assert.equal(m.removalImpact(G, sel(), "device.create", menu(G, "vehicles_assets")), null, "not ticked: nothing to remove");
+  assert.equal(m.removalImpact(G, sel(), "device.create", menu(G, "devices_assets")), null, "not ticked: nothing to remove");
   const locked = grid({ ...operatorDto(), editable: false });
   assert.equal(m.removalImpact(locked, sel(locked), "device.read", menu(locked, "dashboard")), null, "read-only");
 });
@@ -1082,7 +1082,7 @@ test("a menu with no resources gets one row of unmapped cells; a menu with resou
   const only = menu(G, "only_module");
   same(only.resources, []);
   same(m.menuRows(only), [{ label: "Module only", view: null, add: null, edit: null, delete: null, actions: [] }]);
-  assert.equal(m.menuRows(menu(G, "vehicles_assets")), menu(G, "vehicles_assets").resources);
+  assert.equal(m.menuRows(menu(G, "devices_assets")), menu(G, "devices_assets").resources);
 });
 
 test("empty Actions stay empty: there is no named action to show, and no code is invented anywhere", () => {

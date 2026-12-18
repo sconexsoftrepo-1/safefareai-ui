@@ -10,8 +10,9 @@ export const REPORT_PAGE_SIZE = 20;
 /** Mileage takes no paging parameters (the spec lists none); the other reports are server-paged. */
 export const isPaged = (kind: ReportKind) => kind !== "mileage";
 
-export function reportQuery(kind: ReportKind, range: { from: Date; to: Date }, deviceId: number | null, page: number): ReportQuery {
-  const q: ReportQuery = { from: range.from.toISOString(), to: range.to.toISOString() };
+/** `range` is the API window (ISO date-times, [from, to)), e.g. from dayRangeQuery. */
+export function reportQuery(kind: ReportKind, range: { from: string; to: string }, deviceId: number | null, page: number): ReportQuery {
+  const q: ReportQuery = { from: range.from, to: range.to };
   if (deviceId !== null) q.deviceIds = [deviceId];
   if (isPaged(kind)) {
     q.pageNumber = page;

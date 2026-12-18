@@ -437,12 +437,16 @@ function UnitField({ id, label, unit, value, error, onChange }: { id: string; la
  * The workspace map: origin (A), numbered stops and destination (B) markers, the computed route drawn with
  * createPolylines() (or a saved route's polyline), and floating route feedback.
  */
+/** The saved planned route drawn on the route editor's map. */
+const PLANNED_ROUTE_COLOR = "#1E5AA8";
+
 export function RouteMapPanel({ form, planner, className }: { form: DispatchForm; planner: RoutePlanner; className?: string }) {
   const { live, planned, stale, routing, routeError, mapsEnabled, problem } = planner;
   const origin = form.originPoint;
   const destination = form.destinationPoint;
   const signature = routeSignature(form);
-  const routes: MapRoute[] = !live && planned.length > 1 ? [{ id: "planned", points: planned, color: "var(--dv-series-2, #1E5AA8)", dim: stale }] : [];
+  // Saved planned route: blue (it referenced var(--dv-series-2), which is the theme's coral, not blue); dimmed when stale.
+  const routes: MapRoute[] = !live && planned.length > 1 ? [{ id: "planned", points: planned, color: PLANNED_ROUTE_COLOR, dim: stale }] : [];
   const pins: MapPin[] = [
     ...(origin ? [{ id: "o", kind: "start" as const, lat: origin.lat, lon: origin.lon, title: `Origin${form.origin ? ` · ${form.origin}` : ""}`, glyph: "A" }] : []),
     ...form.waypoints.map((w, i) => ({ id: `w${i}`, kind: "stop" as const, lat: w.lat, lon: w.lon, title: w.address || `Stop ${i + 1}`, glyph: String(i + 1) })),

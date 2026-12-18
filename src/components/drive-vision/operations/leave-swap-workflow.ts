@@ -47,7 +47,7 @@ export function dispatchSwapState(d: Pick<DispatchDto, "status" | "pendingSwapRe
   return { kind: "eligible" };
 }
 
-export const IN_PROGRESS_MESSAGE = "This dispatch is in progress, so it can't be reassigned until the trip is completed.";
+export const IN_PROGRESS_MESSAGE = "This journey is in progress, so it can't be reassigned until the trip is completed.";
 
 export type DispatchPlan =
   | { dispatchId: number; kind: "reassign"; dispatch: DispatchDto }

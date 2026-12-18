@@ -220,6 +220,7 @@ test("the guard only treats a page as taken away if it had been open on that pat
 
 test("redirects replace the history entry, so Back doesn't bounce off them", () => {
   assert.match(read("components/drive-vision/auth/route-guard.tsx"), /router\.replace\(landing\)/);
+  assert.match(read("components/drive-vision/auth/route-guard.tsx"), /if \(legacyRouteRedirect\(pathname\) !== null\) router\.replace\(`\$\{landing\}\$\{window\.location\.search\}\$\{window\.location\.hash\}`\);/, "legacy routes keep their query");
   assert.match(read("components/drive-vision/auth/route-guard.tsx"), /router\.replace\(fallback\)/);
   assert.match(read("components/drive-vision/auth/auth-gate.tsx"), /router\.replace\("\/login"\)/);
 });

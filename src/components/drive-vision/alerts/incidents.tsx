@@ -74,7 +74,7 @@ export function IncidentsList({
     return () => clearTimeout(timer);
   }, [searchInput, keyword, onPage]);
 
-  const filters = JSON.stringify([view.range, view.deviceId, view.typeId, view.severities ?? [], openOnly, keyword]);
+  const filters = JSON.stringify([view.range, view.days ?? null, view.deviceId, view.typeId, view.severities ?? [], openOnly, keyword]);
   const listQ = usePolledQuery(canRead ? `alerts:live:${alertKind ?? "all"}:${filters}:${view.page}` : null, (signal) => alertService.listAlerts(incidentQuery(view, new Date(), { openOnly, keyword, kind: alertKind }), signal));
   const otherKind: AlertKindParam | null = alertKind ? (alertKind === "AI" ? "ROUTINE" : "AI") : null;
   const otherQ = usePolledQuery(canRead && otherKind ? `alerts:live-count:${otherKind}:${filters}` : null, (signal) => alertService.listAlerts({ ...incidentQuery(view, new Date(), { openOnly, keyword, kind: otherKind! }), pageNumber: 1, pageSize: 1 }, signal));

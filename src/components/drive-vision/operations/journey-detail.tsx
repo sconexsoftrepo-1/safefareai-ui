@@ -153,6 +153,11 @@ function Card({ label, value, sub, warn }: { label: string; value: string; sub?:
   );
 }
 
+/** Recorded GPS route on the journey map (line and legend). */
+const ACTUAL_ROUTE_COLOR = "#142B4F";
+/** Planned route on the journey map (line and legend). */
+const PLANNED_ROUTE_COLOR = "#2563EB";
+
 export function JourneyView({ journey, mode, canClassify, canResolve, onChanged }: { journey: JourneyDto; mode: JourneyMode; canClassify: boolean; canResolve: boolean; onChanged: () => void }) {
   const d = journey.dispatch ?? {};
   const s = journey.summary ?? {};
@@ -163,8 +168,11 @@ export function JourneyView({ journey, mode, canClassify, canResolve, onChanged 
   const [segEdit, setSegEdit] = useState<{ seg: SegmentRow; decision: SegmentDecision; note: string } | null>(null);
 
   const routes: MapRoute[] = [
-    ...(geo.planned.length > 1 ? [{ id: "planned", points: geo.planned, color: "var(--dv-series-4, #94A3B8)", dim: true }] : []),
-    ...(geo.actual.length > 1 ? [{ id: "actual", points: geo.actual, color: "var(--dv-series-2, #1E5AA8)" }] : []),
+    // Planned route: bright blue, 6 px, full opacity over a 9.5 px white outline, so it stands out from roads at any zoom
+    // and on Satellite / Hybrid. Drawn first: where the routes overlap, the recorded navy line lies on top of it.
+    ...(geo.planned.length > 1 ? [{ id: "planned", points: geo.planned, color: PLANNED_ROUTE_COLOR, weight: 6, opacity: 1 }] : []),
+    // Recorded GPS route: dark navy, 5 px, over the map's thin white casing, so it reads on Roadmap, Satellite and Hybrid.
+    ...(geo.actual.length > 1 ? [{ id: "actual", points: geo.actual, color: ACTUAL_ROUTE_COLOR, weight: 5, opacity: 0.95 }] : []),
   ];
   const pins: MapPin[] = [
     ...(geo.origin ? [{ id: "origin", kind: "start" as const, ...geo.origin, title: `Origin${d.origin ? ` · ${d.origin}` : ""}`, glyph: "S" }] : []),
@@ -280,8 +288,8 @@ export function JourneyView({ journey, mode, canClassify, canResolve, onChanged 
               fitKey={`${d.id}:${fit.length}`}
               showLegend
               legend={[
-                ...(geo.planned.length > 1 ? [{ label: "Planned route", color: "#94A3B8" }] : []),
-                ...(geo.actual.length > 1 ? [{ label: "Actual GPS route", color: "#1E5AA8" }] : []),
+                ...(geo.planned.length > 1 ? [{ label: "Planned route", color: PLANNED_ROUTE_COLOR }] : []),
+                ...(geo.actual.length > 1 ? [{ label: "Actual GPS route", color: ACTUAL_ROUTE_COLOR }] : []),
               ]}
               dataNote="Planned polyline and recorded GPS points from the journey API"
             />

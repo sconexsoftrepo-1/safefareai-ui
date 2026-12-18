@@ -1,14 +1,8 @@
-import type { Metadata } from "next";
-import { Suspense } from "react";
-import { VehiclesPage } from "@/components/drive-vision/vehicles/vehicles-page";
-import { LoadingSkeleton } from "@/components/drive-vision/shared/feedback";
-
-export const metadata: Metadata = { title: "Devices & Assets" };
-
-export default function Page() {
-  return (
-    <Suspense fallback={<LoadingSkeleton variant="table" />}>
-      <VehiclesPage />
-    </Suspense>
-  );
+/**
+ * Legacy route, redirect-only (backend V29 moved Devices & Assets from /vehicles to /devices). It renders nothing:
+ * once authentication and permissions have loaded, RouteGuard sends it to the same path under /drive-vision/devices,
+ * keeping the query (legacyRouteRedirect). A client-side redirect, so the page can be exported as a static file.
+ */
+export default function LegacyVehiclesRoute() {
+  return null;
 }

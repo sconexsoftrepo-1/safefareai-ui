@@ -48,8 +48,8 @@ test("root not-found renders the in-shell panel; no catch-all route remains", ()
 });
 
 test("every real drive-vision page maps to a screen, so the not-found page only receives unmatched paths", () => {
-  // /drive-vision and /drive-vision/devices are redirect-only pages with no screen of their own.
-  const routes = pageRoutes().filter((r) => r !== "/drive-vision" && r !== "/drive-vision/devices");
+  // /drive-vision and the legacy /drive-vision/vehicles[/…] pages (backend V29) are redirect-only, with no screen of their own.
+  const routes = pageRoutes().filter((r) => r !== "/drive-vision" && r !== "/drive-vision/vehicles" && !r.startsWith("/drive-vision/vehicles/"));
   assert.ok(routes.length >= 13, `found only ${routes.length} pages`);
   for (const r of routes) assert.notEqual(screenForPath(r), null, `${r} has no screen`);
 });
@@ -65,7 +65,7 @@ test("unknown paths: Page not found for admins, never a role-based allow", () =>
 
 test("unmatched sub-paths of a screen stay behind that screen's grant", () => {
   // Admin: allowed, so the root not-found.tsx panel renders (inside the shell).
-  same(decideRoute("authenticated", admin, "/drive-vision/vehicles/1/nope"), { kind: "allow", screen: "vehicles" });
+  same(decideRoute("authenticated", admin, "/drive-vision/devices/1/nope"), { kind: "allow", screen: "vehicles" });
   // No grant: the access-denied panel wins; the not-found page never mounts.
   same(decideRoute("authenticated", unmapped, "/drive-vision/users/nope"), { kind: "forbidden", screen: "users", reason: "no-permissions" });
 });

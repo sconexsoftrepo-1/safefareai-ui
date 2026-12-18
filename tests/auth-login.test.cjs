@@ -190,7 +190,7 @@ test("no password, token or Authorization header appears in console output", asy
 // back with params.get("next"), keeps only same-app paths (safeNext) and, once signed in, opens it through
 // the access check (postLoginRoute), exactly as login-screen.tsx does.
 
-const DETAIL = "/drive-vision/vehicles/detail/";
+const DETAIL = "/drive-vision/devices/detail/";
 
 /** The /login URL AuthGate sends a signed-out visitor of `pathname` + `search` to. */
 const gateHref = (lm, pathname, search, reason) => lm.loginHref(lm.loginReturnPath(pathname, search), reason);
@@ -217,7 +217,7 @@ test("return path: pathname plus the complete query string; no query → the pat
 test("login URL encodes the destination once: params.get('next') returns it byte for byte", () => {
   const lm = createRealm({ process: { env: {} } }).require("components/drive-vision/auth/login-model");
   const href = gateHref(lm, DETAIL, "?vehicleId=469");
-  assert.equal(href, "/login?next=%2Fdrive-vision%2Fvehicles%2Fdetail%2F%3FvehicleId%3D469");
+  assert.equal(href, "/login?next=%2Fdrive-vision%2Fdevices%2Fdetail%2F%3FvehicleId%3D469");
   const cases = ["?vehicleId=469", "?vehicleId=469&from=alerts&tab=trips", "?q=a%20b%26c&name=%E0%A4%AC%E0%A4%B8", "?driver=5#x"];
   for (const search of cases) {
     const next = new URL(gateHref(lm, DETAIL, search), "http://app.test").searchParams.get("next");
@@ -249,6 +249,10 @@ test("signed-out visit to the vehicle detail → sign in → back on the same ve
   assert.equal(afterLogin(tab, loginUrl), `${DETAIL}?vehicleId=469`);
   assert.equal(afterLogin(tab, gateHref(tab.loginModel, DETAIL, "?vehicleId=469&tab=trips&q=a%20b")), `${DETAIL}?vehicleId=469&tab=trips&q=a%20b`);
   assert.equal(afterLogin(tab, gateHref(tab.loginModel, "/drive-vision/drivers", "")), "/drive-vision/drivers", "no query: unchanged");
+  // A legacy bookmark (backend V29 moved /vehicles to /devices) comes back on the current route, query intact.
+  assert.equal(afterLogin(tab, gateHref(tab.loginModel, "/drive-vision/vehicles/detail/", "?vehicleId=469")), `${DETAIL}?vehicleId=469`);
+  assert.equal(tab.loginModel.safeNext("/drive-vision/vehicles?expiry=expired"), "/drive-vision/devices?expiry=expired");
+  assert.equal(tab.loginModel.safeNext("/drive-vision/vehicle-registry?x=1"), "/drive-vision/vehicle-registry?x=1");
   // Unsafe or unknown destinations fall back to the user's own landing page, as before.
   const landing = tab.policy.defaultLanding(tab.access());
   assert.equal(afterLogin(tab, "/login?next=https%3A%2F%2Fevil.example%2Fdrive-vision"), landing);

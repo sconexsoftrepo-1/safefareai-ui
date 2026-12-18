@@ -210,27 +210,25 @@ const pure = createRealm({ Intl, Date, URL, TextDecoder, TextEncoder, process: {
 const M = () => pure.require("components/drive-vision/reports/trip-reports-model");
 const S = () => pure.require("components/drive-vision/reports/trip-report-sections");
 
-test("TR filters → query: IST inputs become UTC instants with the app's helpers; blanks omitted; status and sort never sent", () => {
+test("TR filters → query: IST calendar days become [from, to) +05:30 bounds; blanks omitted; status and sort never sent", () => {
   const m = M();
-  const form = { ...m.defaultTripFilters(new Date("2026-11-17T06:00:00Z")), from: "2026-11-10T00:00", to: "2026-11-17T00:00", vehicleId: "3", driverId: "5", minDistanceKm: "0", maxDistanceKm: "12.5", hasAlerts: "yes", maxSeverity: "2", keyword: "  depot  " };
-  same(m.tripListQuery(form, 2, 50), { pageNumber: 2, pageSize: 50, from: "2026-11-09T18:30:00.000Z", to: "2026-11-16T18:30:00.000Z", vehicleId: 3, driverId: 5, minDistanceKm: 0, maxDistanceKm: 12.5, hasAlerts: true, maxSeverity: 2, keyword: "depot" });
-  const blank = m.tripListQuery({ ...form, from: "", to: "", vehicleId: "all", driverId: "all", minDistanceKm: "", maxDistanceKm: " ", hasAlerts: "any", maxSeverity: "any", keyword: "" }, 1, 20);
-  same(blank, { pageNumber: 1, pageSize: 20 }, "to omitted → the API's 'now'");
-  assert.equal(m.tripListQuery({ ...form, hasAlerts: "no" }, 1, 20).hasAlerts, false);
-  assert.ok(!("status" in m.tripListQuery(form, 1, 20)) && !("sort" in m.tripListQuery(form, 1, 20)));
+  const now = new Date("2026-11-17T06:00:00Z");
+  const form = { ...m.defaultTripFilters(), range: { preset: "custom", fromDate: "2026-11-10", toDate: "2026-11-16" }, vehicleId: "3", driverId: "5", minDistanceKm: "0", maxDistanceKm: "12.5", hasAlerts: "yes", maxSeverity: "2", keyword: "  depot  " };
+  same(m.tripListQuery(form, 2, 50, now), { pageNumber: 2, pageSize: 50, from: "2026-11-10T00:00:00+05:30", to: "2026-11-17T00:00:00+05:30", vehicleId: 3, driverId: 5, minDistanceKm: 0, maxDistanceKm: 12.5, hasAlerts: true, maxSeverity: 2, keyword: "depot" });
+  const blank = m.tripListQuery({ ...m.defaultTripFilters(), maxDistanceKm: " " }, 1, 20, now);
+  same(blank, { pageNumber: 1, pageSize: 20, from: "2026-11-11T00:00:00+05:30", to: "2026-11-18T00:00:00+05:30" }, "default: last 7 IST days, today included; other blanks omitted");
+  assert.equal(m.tripListQuery({ ...form, hasAlerts: "no" }, 1, 20, now).hasAlerts, false);
+  assert.ok(!("status" in m.tripListQuery(form, 1, 20, now)) && !("sort" in m.tripListQuery(form, 1, 20, now)));
   assert.equal(m.activeFilterCount(form), 7);
 });
 
-test("TR filter validation: invalid dates, reversed range, negative or inverted distances", () => {
+test("TR filter validation: negative or inverted distances (the date range is validated by the DateRangePicker)", () => {
   const m = M();
-  const now = new Date("2026-11-17T06:00:00Z");
-  const base = m.defaultTripFilters(now);
-  same(m.validateTripFilters(base, now), {});
-  assert.ok(m.validateTripFilters({ ...base, from: "2026-11-20T00:00" }, now).from);
-  assert.ok(m.validateTripFilters({ ...base, from: "2026-11-10T00:00", to: "2026-11-09T00:00" }, now).to);
-  assert.ok(m.validateTripFilters({ ...base, minDistanceKm: "-1" }, now).minDistanceKm);
-  assert.ok(m.validateTripFilters({ ...base, minDistanceKm: "abc" }, now).minDistanceKm);
-  assert.ok(m.validateTripFilters({ ...base, minDistanceKm: "10", maxDistanceKm: "5" }, now).maxDistanceKm);
+  const base = m.defaultTripFilters();
+  same(m.validateTripFilters(base), {});
+  assert.ok(m.validateTripFilters({ ...base, minDistanceKm: "-1" }).minDistanceKm);
+  assert.ok(m.validateTripFilters({ ...base, minDistanceKm: "abc" }).minDistanceKm);
+  assert.ok(m.validateTripFilters({ ...base, minDistanceKm: "10", maxDistanceKm: "5" }).maxDistanceKm);
 });
 
 test("TR formatting: a real 0 stays 0; missing / null / NaN is '—'; durations readable; fixed decimals", () => {
@@ -719,7 +717,7 @@ test("TR screen: totals cards, rows with missing values as '—', View fetches o
     await settle();
     assert.equal(listCalls.length, 1, "one list request on open");
     same([listCalls[0].pageNumber, listCalls[0].pageSize], [1, 20]);
-    assert.ok(listCalls[0].from && !listCalls[0].to, "default: last 7 days, open-ended");
+    assert.ok(/T00:00:00\+05:30$/.test(listCalls[0].from) && /T00:00:00\+05:30$/.test(listCalls[0].to), "default: last 7 IST days as [from, to)");
     assert.equal(reportCalls.length, 0, "no per-trip report requested on open");
     same([...host.querySelectorAll("[data-summary]")].map((c) => c.getAttribute("data-summary")), ["tripCount", "completedTrips", "inProgressTrips", "totalDistanceKm", "drivingSeconds", "alertCount"]);
     const rows = [...host.querySelectorAll("tbody tr")];

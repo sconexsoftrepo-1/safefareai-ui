@@ -1,5 +1,6 @@
 import type { AlarmDto, DeviceDto, DeviceStateDto, GroupDto } from "@/features/drive-vision/api/types";
 import type { Reminder, ReminderKind } from "@/features/drive-vision/selectors";
+import { SCREEN_ROUTES } from "@/features/drive-vision/access/access-policy";
 import { DAY, HOUR, MINUTE } from "@/features/drive-vision/utils/time";
 
 /**
@@ -59,7 +60,7 @@ export function deviceReminders(devices: DeviceDto[], windowDays: number, now: D
       if (!due) continue;
       const daysLeft = Math.floor((time(due) - now.getTime()) / DAY);
       if (daysLeft > windowDays) continue;
-      out.push({ id: `${d.id}-${f.key}`, kind: f.kind, label: f.label, subject: d.name ?? d.terminalNo ?? `Device ${d.id}`, href: "/drive-vision/vehicles", dueDate: due, daysLeft });
+      out.push({ id: `${d.id}-${f.key}`, kind: f.kind, label: f.label, subject: d.name ?? d.terminalNo ?? `Device ${d.id}`, href: SCREEN_ROUTES.vehicles, dueDate: due, daysLeft });
     }
   }
   return out.sort((a, b) => a.daysLeft - b.daysLeft);

@@ -20,10 +20,18 @@ export interface MapMarker extends LatLon {
 export interface MapRoute {
   id: string;
   points: LatLon[];
+  /**
+   * A hex / rgb() / hsl() / named colour, or a theme variable `var(--x)` or `var(--x, fallback)` (resolved by
+   * css-color.ts, CSS rules: a defined variable wins over its fallback). Default var(--dv-ink).
+   */
   color?: string;
   /** 0–1: portion already played; drawn darker. */
   progress?: number;
   dim?: boolean;
+  /** Line width in px (default 3.5). The white casing underneath stays 3.5 px wider, so it shows as a thin outline. */
+  weight?: number;
+  /** Line opacity 0–1 (default 0.9). */
+  opacity?: number;
 }
 
 /** A point marker: trip start/end, stop, or alarm location. */

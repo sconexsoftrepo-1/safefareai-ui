@@ -141,7 +141,7 @@ export function DeviceCreatePanel({ groups, models, onClose, onCreated, onUncert
     <SlideOverPanel
       open
       onOpenChange={(o) => !o && !saving && onClose()}
-      title="Add vehicle"
+      title="Add device"
       description="Registers the device on the SafeFare server, which also registers it with the GPS vendor."
       width="md"
       footer={
@@ -150,7 +150,7 @@ export function DeviceCreatePanel({ groups, models, onClose, onCreated, onUncert
             Cancel
           </Button>
           <Button type="submit" form="device-create-form" disabled={saving || !models || (chargeNotice !== null && !chargeAccepted)}>
-            {saving ? <Loader2 className="animate-spin" /> : null} {chargeNotice ? "Accept charge and register" : "Register vehicle"}
+            {saving ? <Loader2 className="animate-spin" /> : null} {chargeNotice ? "Accept charge and register" : "Register Device"}
           </Button>
         </div>
       }

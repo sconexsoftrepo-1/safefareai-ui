@@ -1,15 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Volume2 } from "lucide-react";
 import { insightService } from "@/features/drive-vision/api/insight-service";
 import type { GeofenceEventDto } from "@/features/drive-vision/api/types";
 import { useApiQuery } from "@/features/drive-vision/hooks/use-api-query";
-import type { DateRangeKey } from "@/features/drive-vision/types";
-import { DATE_RANGE_OPTIONS, resolveDateRange } from "@/features/drive-vision/utils/time";
+import { dayRangeQuery, dayRangeText, type DayRangeValue } from "@/features/drive-vision/utils/time";
 import { formatDateTime, formatNumber, formatSeconds } from "@/features/drive-vision/utils/format";
 import { Panel, PanelHeader } from "../shared/panel";
-import { SegmentedControl } from "../shared/filter-bar";
+import { DateRangePicker } from "../shared/date-range-picker";
 import { LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState } from "../shared/api-states";
 import { DataTable, type DataTableColumn } from "../shared/data-table";
@@ -22,13 +21,15 @@ const PAGE_SIZE = 20;
  * selected geofence when one is chosen. Event types are shown as the server names them.
  */
 export function GeofenceEvents({ geofenceId, geofenceName }: { geofenceId: number | null; geofenceName?: string }) {
-  const [rangeKey, setRangeKey] = useState<DateRangeKey>("7d");
+  const [rangeValue, setRangeValue] = useState<DayRangeValue>({ preset: "7d" });
   const [eventType, setEventType] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [now] = useState(() => new Date());
-  const range = useMemo(() => resolveDateRange(rangeKey, now), [rangeKey, now]);
-  const base = { from: range.from.toISOString(), to: range.to.toISOString(), geofenceId: geofenceId ?? undefined };
-  const key = `${base.from}:${geofenceId ?? "*"}`;
+  // [start of From day, start of the day after To day), IST — shared by the summary and the list.
+  const win = dayRangeQuery(rangeValue, now);
+  const rangeText = dayRangeText(rangeValue, now);
+  const base = { from: win.from, to: win.to, geofenceId: geofenceId ?? undefined };
+  const key = `${base.from}:${base.to}:${geofenceId ?? "*"}`;
   const summaryQ = useApiQuery(`geofence-events:summary:${key}`, () => insightService.geofenceEventSummary(base));
   const listQ = useApiQuery(`geofence-events:list:${key}:${eventType ?? "*"}:${page}`, () => insightService.geofenceEvents({ ...base, eventType: eventType ?? undefined, pageNumber: page, pageSize: PAGE_SIZE }));
   const byType = Object.entries(summaryQ.data?.data.byType ?? {}).filter(([, n]) => typeof n === "number");
@@ -47,8 +48,8 @@ export function GeofenceEvents({ geofenceId, geofenceName }: { geofenceId: numbe
       <PanelHeader
         titleId="gf-events"
         title="Geofence events"
-        description={geofenceId !== null ? `For ${geofenceName ?? `geofence ${geofenceId}`} · ${range.label.toLowerCase()}` : `All geofences · ${range.label.toLowerCase()}`}
-        action={<SegmentedControl label="Date range" size="sm" value={rangeKey} onChange={(v) => (setRangeKey(v), setPage(1))} options={DATE_RANGE_OPTIONS} />}
+        description={geofenceId !== null ? `For ${geofenceName ?? `geofence ${geofenceId}`} · ${rangeText}` : `All geofences · ${rangeText}`}
+        action={<DateRangePicker size="sm" value={rangeValue} now={now} onChange={(v) => (setRangeValue(v), setPage(1))} />}
       />
       <div className="flex flex-wrap gap-1.5 px-5 pb-3">
         {summaryQ.error ? (

@@ -336,6 +336,148 @@ test("GM routes: casing + line polylines from the real points; played progress a
   assert.ok(fake.log.polylines.every((p) => p.map === null), "removed routes leave the map");
 });
 
+test("GM route styling: default routes unchanged; a route's weight/opacity widen the line and its white outline; kept across map types", async () => {
+  const fake = fakeGoogle();
+  window.google = fake.google;
+  const NAVY = { id: "actual", points: ROUTE.points, color: "#142B4F", weight: 5, opacity: 0.95 };
+  const { host } = await mountMap(realmFor(ENABLED), { routes: [ROUTE, NAVY], fitPoints: ROUTE.points, fitKey: "a" });
+  const style = (p) => [p.o.strokeColor, p.o.strokeWeight, p.o.strokeOpacity, p.o.zIndex];
+  same(fake.log.polylines.map(style), [
+    ["#ffffff", 7, 1, 1],
+    ["#243451", 3.5, 0.9, 2],
+    ["#ffffff", 8.5, 1, 1],
+    ["#142B4F", 5, 0.95, 2],
+  ], "default route: 7 px casing + 3.5 px line at 0.9; styled route: 5 px navy at 0.95 over an 8.5 px white outline");
+  same(fake.log.polylines[3].o.path, fake.log.polylines[1].o.path, "same recorded points and order");
+  const map = fake.log.maps[0];
+  const radio = (id) => map.controls[fake.ControlPosition.TOP_RIGHT].getArray()[0].querySelector(`[data-map-type="${id}"]`);
+  for (const id of ["satellite", "hybrid", "roadmap"]) {
+    await click(radio(id));
+    await settle();
+    assert.equal(map.getMapTypeId(), id);
+    same(style(fake.log.polylines[3]), ["#142B4F", 5, 0.95, 2], `${id}: route styling kept`);
+    assert.equal(fake.log.polylines.length, 4, `${id}: no polyline re-created`);
+  }
+  assert.ok(host);
+});
+
+// ── Route colours: CSS theme variables resolved before they reach Google Maps ───────────────────────────────────────
+
+const colors = () => realmFor(ENABLED).require("components/drive-vision/map/css-color");
+const THEME = { "--dv-series-2": "#f16a45", "--dv-ink": " #24344d ", "--alias": "var(--dv-series-2)", "--loop-a": "var(--loop-b)", "--loop-b": "var(--loop-a)" };
+const lookup = (name) => THEME[name] ?? "";
+
+test("GM colours: var() without a fallback, with a fallback (defined variable wins, else the fallback), hex and other formats", () => {
+  const { resolveCssColor, parseCssVar, DEFAULT_ROUTE_COLOR } = colors();
+  assert.equal(resolveCssColor("var(--dv-series-2)", lookup), "#f16a45", "variable without fallback");
+  assert.equal(resolveCssColor("var(--dv-ink)", lookup), "#24344d", "value trimmed");
+  assert.equal(resolveCssColor("var(--dv-series-2, #1E5AA8)", lookup), "#f16a45", "a defined variable wins over its fallback (CSS rules)");
+  assert.equal(resolveCssColor("var(--not-defined, #1E5AA8)", lookup), "#1E5AA8", "undefined variable → fallback");
+  assert.equal(resolveCssColor("var( --not-defined , rgb(30, 90, 168) )", lookup), "rgb(30, 90, 168)", "fallback with commas and parentheses");
+  assert.equal(resolveCssColor("var(--not-defined, var(--dv-series-2))", lookup), "#f16a45", "nested var() fallback");
+  assert.equal(resolveCssColor("var(--alias)", lookup), "#f16a45", "a variable defined as another variable");
+  for (const c of ["#142B4F", "#fff", "#1E5AA8cc", "rgba(20, 43, 79, 0.9)", "hsl(215 60% 20%)", "navy"]) assert.equal(resolveCssColor(c, lookup), c, `plain colour kept: ${c}`);
+  for (const bad of ["var(--not-defined)", "var(--loop-a)", "", null, undefined, "var(--x", "url(x)", "inherit", "var(--x) red"]) assert.equal(resolveCssColor(bad, lookup), DEFAULT_ROUTE_COLOR, `unusable → default: ${bad}`);
+  for (const v of ["var(--dv-series-2, #1E5AA8)", "var(--dv-series-4, #94A3B8)", "var(--dv-ink)"]) assert.doesNotMatch(resolveCssColor(v, () => ""), /var\(/, "never a CSS expression");
+  same(parseCssVar("var(--a, rgb(1, 2, 3))"), { name: "--a", fallback: "rgb(1, 2, 3)" });
+  same(parseCssVar("var(--a)"), { name: "--a", fallback: null });
+});
+
+test("GM colours on the map: Google Maps receives resolved colours (fallback, variable, hex, default); styling kept across map types", async () => {
+  const fake = fakeGoogle();
+  window.google = fake.google;
+  const pts = ROUTE.points;
+  const routes = [
+    { id: "fallback", points: pts, color: "var(--not-defined, #1E5AA8)" },
+    { id: "variable", points: pts, color: "var(--route-test)" },
+    { id: "hex", points: pts, color: "#243451" },
+    { id: "default", points: pts },
+    { id: "recorded", points: pts, color: "#142B4F", weight: 5, opacity: 0.95 },
+  ];
+  const { host, rerender } = await mountMap(realmFor(ENABLED), { routes, fitPoints: pts, fitKey: "a" });
+  // A theme variable defined on the map's element is read from its computed style.
+  host.querySelector('[role="region"]').style.setProperty("--route-test", "#2a9d8f");
+  await rerender({ routes: routes.map((r) => ({ ...r })), fitPoints: pts, fitKey: "a" });
+  const first = fake.log.polylines;
+  assert.equal(first.length, 10, "updated in place, not re-created");
+  const line = (i) => first[i * 2 + 1].o;
+  const styleOf = (p) => ({ strokeColor: p.o.strokeColor, strokeWeight: p.o.strokeWeight, strokeOpacity: p.o.strokeOpacity, zIndex: p.o.zIndex });
+  for (const p of first) assert.doesNotMatch(String(p.o.strokeColor), /var\(/, "no CSS expression reaches Google Maps");
+  assert.equal(line(0).strokeColor, "#1E5AA8", "fallback used when the variable is undefined");
+  assert.equal(line(1).strokeColor, "#2a9d8f", "variable without fallback resolved from the map element");
+  assert.equal(line(2).strokeColor, "#243451", "hex unchanged");
+  assert.equal(line(3).strokeColor, "#334155", "no colour and no theme → previous default");
+  same([line(0).strokeWeight, line(0).strokeOpacity, first[0].o.strokeWeight], [3.5, 0.9, 7], "default width, opacity and casing unchanged");
+  same([line(4).strokeColor, line(4).strokeWeight, line(4).strokeOpacity, first[8].o.strokeColor, first[8].o.strokeWeight], ["#142B4F", 5, 0.95, "#ffffff", 8.5], "recorded route styling kept");
+  const map = fake.log.maps[0];
+  const before = first.map(styleOf);
+  const radio = (id) => map.controls[fake.ControlPosition.TOP_RIGHT].getArray()[0].querySelector(`[data-map-type="${id}"]`);
+  for (const id of ["satellite", "hybrid", "roadmap"]) {
+    await click(radio(id));
+    await settle();
+    same(first.map(styleOf), before, `${id}: colours and widths unchanged`);
+    assert.ok(first.every((p) => p.map === map), `${id}: routes still on the map`);
+  }
+  same(line(0).path, pts.map((p) => ({ lat: p.lat, lng: p.lon })), "coordinates and direction unchanged");
+});
+
+test("GM screens: journey planned bright blue, recorded navy; dispatch editor planned blue — plain colours, no fallback tricks", () => {
+  const { resolveCssColor, isPlainColor } = colors();
+  const journey = read("components/drive-vision/operations/journey-detail.tsx");
+  assert.match(journey, /const PLANNED_ROUTE_COLOR = "#2563EB";/);
+  assert.match(journey, /\{ id: "planned", points: geo\.planned, color: PLANNED_ROUTE_COLOR, weight: 6, opacity: 1 \}/, "journey planned: bright blue, 6 px, full opacity");
+  assert.match(journey, /\{ id: "actual", points: geo\.actual, color: ACTUAL_ROUTE_COLOR, weight: 5, opacity: 0\.95 \}/, "recorded route unchanged");
+  assert.ok(journey.indexOf('id: "planned"') < journey.indexOf('id: "actual"'), "planned drawn first, recorded on top");
+  assert.match(journey, /\{ label: "Planned route", color: PLANNED_ROUTE_COLOR \}/, "legend matches");
+  const editor = read("components/drive-vision/operations/dispatch-route-editor.tsx");
+  assert.match(editor, /const PLANNED_ROUTE_COLOR = "#1E5AA8";/);
+  assert.match(editor, /\{ id: "planned", points: planned, color: PLANNED_ROUTE_COLOR, dim: stale \}/, "editor planned: blue, dimmed only when stale");
+  for (const c of ["#2563EB", "#1E5AA8", "#142B4F"]) assert.ok(isPlainColor(c) && resolveCssColor(c, () => "") === c, c);
+  for (const [file, re] of [["trips/trip-history.tsx", /color: "var\(--dv-series-2\)"/], ["trips/trips-page.tsx", /color: "var\(--dv-series-2\)"/], ["reports/trip-reports-panel.tsx", /color: "#1E5AA8"/]]) {
+    assert.match(read(`components/drive-vision/${file}`), re, `${file}: route colour unchanged`);
+  }
+  assert.equal(resolveCssColor("var(--dv-series-2)", (n) => (n === "--dv-series-2" ? "#f16a45" : "")), "#f16a45", "Trip History / Trips & Tracking still resolve to the theme colour");
+});
+
+test("GM journey routes on the map: planned blue 6 px under recorded navy 5 px; outlines below both lines; kept across map types", async () => {
+  const fake = fakeGoogle();
+  window.google = fake.google;
+  const pts = ROUTE.points;
+  const routes = [
+    { id: "planned", points: pts, color: "#2563EB", weight: 6, opacity: 1 },
+    { id: "actual", points: pts, color: "#142B4F", weight: 5, opacity: 0.95 },
+  ];
+  await mountMap(realmFor(ENABLED), { routes, fitPoints: pts, fitKey: "a" });
+  const style = (p) => [p.o.strokeColor, p.o.strokeWeight, p.o.strokeOpacity, p.o.zIndex];
+  const expected = [
+    ["#ffffff", 9.5, 1, 1],
+    ["#2563EB", 6, 1, 2],
+    ["#ffffff", 8.5, 1, 1],
+    ["#142B4F", 5, 0.95, 2],
+  ];
+  same(fake.log.polylines.map(style), expected, "planned: 6 px blue at 100% on a white outline; recorded unchanged");
+  const lines = fake.log.polylines.filter((p) => p.o.strokeColor !== "#ffffff");
+  const outlines = fake.log.polylines.filter((p) => p.o.strokeColor === "#ffffff");
+  assert.ok(Math.max(...outlines.map((p) => p.o.zIndex)) < Math.min(...lines.map((p) => p.o.zIndex)), "no white outline is drawn over a coloured line");
+  assert.ok(fake.log.polylines.indexOf(lines[0]) < fake.log.polylines.indexOf(lines[1]), "recorded line added after (on top of) the planned line");
+  const map = fake.log.maps[0];
+  const radio = (id) => map.controls[fake.ControlPosition.TOP_RIGHT].getArray()[0].querySelector(`[data-map-type="${id}"]`);
+  for (const id of ["satellite", "hybrid", "roadmap"]) {
+    await click(radio(id));
+    await settle();
+    same(fake.log.polylines.map(style), expected, `${id}: both routes keep their styling`);
+  }
+  same(lines[0].o.path, pts.map((p) => ({ lat: p.lat, lng: p.lon })), "coordinates and direction unchanged");
+});
+
+test("GM journey map: the recorded GPS route is navy #142B4F, 5 px, 0.95 opacity, and the legend matches", () => {
+  const src = read("components/drive-vision/operations/journey-detail.tsx");
+  assert.match(src, /const ACTUAL_ROUTE_COLOR = "#142B4F";/);
+  assert.match(src, /\{ id: "actual", points: geo\.actual, color: ACTUAL_ROUTE_COLOR, weight: 5, opacity: 0\.95 \}/);
+  assert.match(src, /\{ label: "Actual GPS route", color: ACTUAL_ROUTE_COLOR \}/);
+  assert.match(src, /kind: "alarm" as const/, "event markers unchanged");
+});
+
 test("GM loading failure: an error with Retry; Retry loads again and the map appears", async () => {
   const fake = fakeGoogle({ fail: 1 });
   window.google = fake.google;

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Image from "next/image";
 import { Info, Play } from "lucide-react";
-import poster from "@/assets/landing/product-tour-poster.webp";
+import poster from "@/assets/landing/product-tour-poster.png";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useReturnFocus } from "@/components/drive-vision/shared/use-return-focus";
 import { cn } from "@/lib/utils";

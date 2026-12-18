@@ -10,14 +10,14 @@ import { isApiError } from "@/features/drive-vision/api/errors";
 import { hasTenantContext } from "@/features/drive-vision/access/access-policy";
 import { useAccess } from "@/features/drive-vision/access/use-access";
 import { useApiQuery } from "@/features/drive-vision/hooks/use-api-query";
-import type { DateRangeKey } from "@/features/drive-vision/types";
 import { formatNumber, formatSeconds } from "@/features/drive-vision/utils/format";
 import { alertRelative, formatAlertTimestamp } from "@/features/drive-vision/utils/alert-ist-time";
-import { DATE_RANGE_OPTIONS, resolveDateRange } from "@/features/drive-vision/utils/time";
+import { dayRangeLabel } from "@/features/drive-vision/utils/time";
 import { PageHeader } from "../shared/page-header";
 import { Panel } from "../shared/panel";
 import { DataTable, type DataTableColumn } from "../shared/data-table";
 import { FilterBar, FilterSelect, SegmentedControl } from "../shared/filter-bar";
+import { DateRangePicker } from "../shared/date-range-picker";
 import { EmptyState, LoadingSkeleton } from "../shared/feedback";
 import { ApiErrorState, DataSourceBadge, DataSourceNotice } from "../shared/api-states";
 import { SeverityBadge } from "../shared/severity-badge";
@@ -25,7 +25,7 @@ import { StatusBadge } from "../shared/status-badge";
 import { SeverityFilter } from "./severity-filter";
 import { EventDetailDrawer } from "./event-detail-drawer";
 import { IncidentsList } from "./incidents";
-import { ALARM_PAGE_SIZE, ALERT_KIND, alarmLabel, alarmQuery, alertsSearch, deviceLabel, parseAlertsView, typeOptions, type AlarmKind, type AlertsTab, type AlertsView } from "./alerts-model";
+import { ALARM_PAGE_SIZE, ALERT_KIND, alarmLabel, alarmQuery, alertsRange, alertsSearch, deviceLabel, parseAlertsView, rangeFields, typeOptions, type AlarmKind, type AlertsTab, type AlertsView } from "./alerts-model";
 
 const KIND_LABEL: Record<AlertsTab, string> = { ai: "AI events", routine: "Routine alarms", incidents: "Incidents" };
 /** For use inside a sentence. */
@@ -90,7 +90,8 @@ export function AlertsPage() {
     setNow(new Date());
     if (!feed) refreshLive.current?.();
   };
-  const range = resolveDateRange(view.range, now);
+  const rangeValue = useMemo(() => alertsRange(view), [view]);
+  const range = { label: dayRangeLabel(rangeValue, now) };
   const filtersActive = view.deviceId !== null || view.typeId !== null || severities.length > 0;
   const clearFilters = () => filter({ deviceId: null, typeId: null, severities: [] });
   const unavailable503 = isApiError(listQ.error) && listQ.error.status === 503;
@@ -209,7 +210,7 @@ export function AlertsPage() {
               ]}
             />
           ) : null}
-          <FilterSelect label="Time range" value={view.range} onChange={(r: DateRangeKey) => filter({ range: r })} options={DATE_RANGE_OPTIONS} />
+          <DateRangePicker label="Time range" value={rangeValue} now={now} onChange={(r) => filter(rangeFields(r))} />
           <FilterSelect label="Device" value={view.deviceId === null ? "all" : String(view.deviceId)} onChange={(v) => filter({ deviceId: v === "all" ? null : Number(v) })} options={deviceOptions} className="max-w-56" />
           {feed === null ? <SeverityFilter value={severities} onChange={(next) => filter({ severities: next })} /> : null}
           <FilterSelect label="Alarm type" value={view.typeId === null ? "all" : String(view.typeId)} onChange={(v) => filter({ typeId: v === "all" ? null : Number(v) })} options={alarmTypeOptions} className="max-w-56" />

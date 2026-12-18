@@ -25,7 +25,7 @@ import { isTenantId } from "../api/tenant-context";
 
 export const DV_BASE = "/drive-vision";
 
-/** Every routed screen. Nested routes (e.g. /vehicles/detail, /vehicles/new) belong to their parent screen. */
+/** Every routed screen. Nested routes (e.g. /devices/detail, /devices/new) belong to their parent screen. */
 export const SCREEN_ROUTES = {
   /** Safe-Fare Admin platform dashboard (Phase 4). First, so it is the platform admin's home screen. */
   platform: `${DV_BASE}/platform`,
@@ -44,8 +44,12 @@ export const SCREEN_ROUTES = {
   vehicleRegistry: `${DV_BASE}/vehicle-registry`,
   /** Sensors: stop-wise passenger counts and the sensor vs BMS reconciliation (server routePath /sensors). */
   sensors: `${DV_BASE}/sensors`,
-  /** Devices ("Devices & Assets", server menu_key "vehicles_assets"; route unchanged). */
-  vehicles: `${DV_BASE}/vehicles`,
+  /**
+   * Devices & Assets (server menu_key "devices_assets", menu id 7, routePath /devices — backend V29, 2026-12-17;
+   * formerly vehicles_assets at /vehicles). The screen key stays "vehicles" (an internal identifier).
+   * The legacy /drive-vision/vehicles routes redirect here (LEGACY_ROUTE_PREFIXES).
+   */
+  vehicles: `${DV_BASE}/devices`,
   drivers: `${DV_BASE}/drivers`,
   dispatch: `${DV_BASE}/dispatch`,
   workforce: `${DV_BASE}/workforce`,
@@ -215,10 +219,11 @@ export type WidgetKey =
   | "roleMenu.matrix"
   | "drivers.safety"
   | "drivers.deviceChoices"
+  | "drivers.vehicleChoices"
   | "vehicles.driverAssignments"
   | "sensors.deviceChoices"
   | "devices.vehicleChoices";
-export const ALL_WIDGETS: WidgetKey[] = ["platform.tenants", "dashboard.fleet", "dashboard.safety", "dashboard.groups", "roles.permissions", "permissions.catalog", "roleMenu.roles", "roleMenu.matrix", "drivers.safety", "drivers.deviceChoices", "vehicles.driverAssignments", "sensors.deviceChoices", "devices.vehicleChoices"];
+export const ALL_WIDGETS: WidgetKey[] = ["platform.tenants", "dashboard.fleet", "dashboard.safety", "dashboard.groups", "roles.permissions", "permissions.catalog", "roleMenu.roles", "roleMenu.matrix", "drivers.safety", "drivers.deviceChoices", "drivers.vehicleChoices", "vehicles.driverAssignments", "sensors.deviceChoices", "devices.vehicleChoices"];
 /** Widgets that are platform administration: they also need platform === true. */
 const PLATFORM_WIDGETS: ReadonlySet<WidgetKey> = new Set<WidgetKey>(["roles.permissions", "permissions.catalog"]);
 
@@ -239,6 +244,12 @@ export const WIDGETS: Readonly<Record<WidgetKey, Requirement>> = {
   "drivers.safety": { anyOf: ["alarm.read"], operations: ["GET /api/v1/drivers/{id}/safety-score", "GET /api/v1/drivers/{id}/safety-events"] },
   /** Phase 8 — the vehicle list behind the assign dialog's vehicle picker. */
   "drivers.deviceChoices": { anyOf: ["device.read"], operations: ["GET /api/v1/devices"] },
+  /** The driver Assign Vehicle picker: GET /vehicles/available (needs vehicle.read). */
+  "drivers.vehicleChoices": {
+    anyOf: ["vehicle.read"],
+    operations: ["GET /api/v1/vehicles/available"],
+    offSpec: { operations: ["GET /api/v1/vehicles/available"], source: VEHICLE_CONTRACT },
+  },
   /** Phase 8 — a vehicle's driver assignments (vehicle detail, assign dialog). */
   "vehicles.driverAssignments": { anyOf: ["driver.read"], operations: ["GET /api/v1/devices/{id}/driver-assignments"] },
   /**
@@ -451,6 +462,8 @@ export const SERVER_ROUTE_PATHS: Readonly<Record<string, ScreenRoute | null>> = 
   "/driver/profile": { screen: "myWork", href: `${SCREEN_ROUTES.myWork}/profile` },
   "/driver/notifications": null,
   "/dashboard": { screen: "overview", href: SCREEN_ROUTES.overview },
+  // Devices & Assets menu (menu_key "devices_assets"), backend V29 menu-key and route migration, 2026-12-17.
+  "/devices": { screen: "vehicles", href: SCREEN_ROUTES.vehicles },
   "/alarms": { screen: "alerts", href: SCREEN_ROUTES.alerts },
   "/reports": { screen: "reports", href: SCREEN_ROUTES.reports },
   // Vehicle registry menu (menu_key "vehicles"), docs/contracts/vehicle-api.txt.
@@ -701,6 +714,21 @@ export function tenantBlockedScreens(access: Access, policy: AccessPolicy = ACCE
   return out;
 }
 
+/**
+ * Screens whose records belong to one tenant for a Safe-Fare Admin: those with a tenant write the identity may
+ * perform — blocked now (no tenant selected) or offered (a tenant is selected). Where the page-level tenant
+ * notice is shown. Empty for tenant users (their tenant comes from the token).
+ */
+export function tenantContextScreens(access: Access, policy: AccessPolicy = ACCESS_POLICY): Set<ScreenKey> {
+  const out = tenantBlockedScreens(access, policy);
+  if (!access.platform) return out;
+  for (const key of access.actions) {
+    const action = policy.actions[key];
+    if (action?.tenantWrite && action.screen && !RECORD_TENANT_RESOLUTION_CONFIRMED.has(key)) out.add(action.screen);
+  }
+  return out;
+}
+
 /** Whether a dashboard widget's own data may be requested. Platform widgets also need platform access. */
 export function canViewWidget(access: Access, widget: WidgetKey): boolean {
   if (widget === "platform.tenants" && !canAccessPlatform(access)) return false;
@@ -820,20 +848,38 @@ export function decideRoute(status: AuthStatusInput, access: Access, pathname: s
   return { kind: "forbidden", screen, reason: access.screens.size === 0 ? "no-permissions" : "no-access" };
 }
 
-/** Redirect-only index above Device commands (app/drive-vision/devices/page.tsx renders nothing). */
-const DEVICES_INDEX = `${DV_BASE}/devices`;
+/**
+ * Old app routes → their current route (prefix rewrite, so sub-routes follow). Backend V29 moved Devices & Assets
+ * from /vehicles to /devices; bookmarks and old links to /drive-vision/vehicles[/detail|/new] keep working.
+ * The pages at the old paths render nothing (static export: no server redirects); RouteGuard redirects them.
+ */
+export const LEGACY_ROUTE_PREFIXES: readonly (readonly [from: string, to: string])[] = [[`${DV_BASE}/vehicles`, SCREEN_ROUTES.vehicles]];
+
+/**
+ * The current route for a legacy app path, or null when the path isn't legacy. The query and hash are not
+ * included (callers carry them); a trailing slash is kept, as the static export serves directory routes.
+ */
+export function legacyRouteRedirect(pathname: string): string | null {
+  const path = normalisePath(pathname);
+  const slash = pathname.split(/[?#]/)[0].endsWith("/") ? "/" : "";
+  for (const [from, to] of LEGACY_ROUTE_PREFIXES) {
+    if (path === from) return `${to}${slash}`;
+    if (path.startsWith(`${from}/`)) return `${to}${path.slice(from.length)}${slash}`;
+  }
+  return null;
+}
 
 /**
  * Where the generic entry points go: `/drive-vision` always resolves to the user's default, Overview does when
- * the user can't open it, and `/drive-vision/devices` opens Device commands (the same for every user). Deep links
- * to any other screen keep showing the access-denied panel, so a typed URL is never silently rewritten.
- * RouteGuard applies this only after authentication and permissions have loaded.
+ * the user can't open it, and a legacy route (e.g. /drive-vision/vehicles) goes to its current route, whose own
+ * grant RouteGuard then checks. Deep links to any other screen keep showing the access-denied panel, so a typed
+ * URL is never silently rewritten. RouteGuard applies this only after authentication and permissions have loaded.
  */
 export function landingRedirect(access: Access, pathname: string): string | null {
   const path = normalisePath(pathname);
   if (path === DV_BASE) return defaultLanding(access);
-  // /drive-vision/devices has no screen of its own: it always opens Device commands, whose own grant RouteGuard then checks.
-  if (path === DEVICES_INDEX) return SCREEN_ROUTES.commands;
+  const legacy = legacyRouteRedirect(pathname);
+  if (legacy) return legacy;
   if (path === SCREEN_ROUTES.overview && !access.screens.has("overview")) return defaultLanding(access);
   return null;
 }

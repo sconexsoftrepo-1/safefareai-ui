@@ -28,6 +28,14 @@ export const vehicleRegistryService = {
     return toList(await api.get<VehicleRow[]>("/vehicles/available", { query: { ...query }, signal }));
   },
 
+  /**
+   * Every available vehicle (GET /api/v1/vehicles/available in pages of 100, up to `maxPages`); `truncated` when the
+   * server holds more. The source of the driver Assign Vehicle picker.
+   */
+  listAllAvailableVehicles(query: Omit<AvailableVehicleQuery, "pageNumber" | "pageSize"> = {}, maxPages = 5, signal?: AbortSignal): Promise<CollectedList<VehicleRow>> {
+    return collectPages((pageNumber) => vehicleRegistryService.listAvailableVehicles({ ...query, pageNumber, pageSize: MAX_PAGE_SIZE }, signal), maxPages);
+  },
+
   /** GET /api/v1/vehicles/{id} → VehicleDto. */
   async getVehicle(id: number, signal?: AbortSignal): Promise<VehicleDto> {
     return (await api.get<VehicleDto>(`/vehicles/${id}`, { signal })).data ?? {};

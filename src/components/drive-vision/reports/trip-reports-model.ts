@@ -1,8 +1,7 @@
 import type { TripListQuery, TripReportDto, TripRow, TripTotals } from "@/features/drive-vision/api/types-trip-report";
 import { isApiError } from "@/features/drive-vision/api/errors";
-import { DAY, startOfFleetDay } from "@/features/drive-vision/utils/time";
+import { dayRangeQuery, type DayRangeValue } from "@/features/drive-vision/utils/time";
 import { tripIstInstant, tripWallClock } from "@/features/drive-vision/utils/trip-ist-time";
-import { dateToIstInput, istInputToDate } from "../trips/track-model";
 import { severityLabel } from "../alerts/alerts-model";
 import { SEVERITY_LABEL, parseSeverityName } from "@/features/drive-vision/utils/severity";
 
@@ -14,8 +13,8 @@ import { SEVERITY_LABEL, parseSeverityName } from "@/features/drive-vision/utils
  * as 0. Nothing is computed that the API didn't send.
  *
  * Times: every date-time this API returns carries IST wall-clock digits (despite the trailing "Z") and is displayed
- * exactly as received by formatTripReportTimestamp — no time-zone conversion anywhere in the display. Range inputs
- * (request parameters) keep their existing IST datetime-local → UTC conversion, which is unchanged.
+ * exactly as received by formatTripReportTimestamp — no time-zone conversion anywhere in the display. The date range
+ * (request parameters) is IST calendar days from the shared DateRangePicker, sent as [from, to) with the +05:30 offset.
  */
 
 export const DASH = "—";
@@ -26,10 +25,8 @@ export const DEFAULT_TRIP_PAGE_SIZE = 20;
 // ── Filters ──────────────────────────────────────────────────────────────────
 
 export interface TripFilterForm {
-  /** IST datetime-local ("YYYY-MM-DDTHH:mm"); blank = not sent. */
-  from: string;
-  /** IST datetime-local; blank = now (the API's default). */
-  to: string;
+  /** IST calendar days (shared DateRangePicker); always sent as from/to. */
+  range: DayRangeValue;
   /** "all" or a vehicle id. */
   vehicleId: string;
   /** "all" or a driver id. */
@@ -42,11 +39,10 @@ export interface TripFilterForm {
   keyword: string;
 }
 
-/** Last 7 days in fleet time, open-ended (to = now), like the other reports. */
-export function defaultTripFilters(now: Date): TripFilterForm {
+/** The last 7 IST calendar days, today included, like the other reports. */
+export function defaultTripFilters(): TripFilterForm {
   return {
-    from: dateToIstInput(new Date(startOfFleetDay(now).getTime() - 6 * DAY)),
-    to: "",
+    range: { preset: "7d" },
     vehicleId: "all",
     driverId: "all",
     minDistanceKm: "",
@@ -71,17 +67,14 @@ const parseDistance = (v: string): number | null | "invalid" => {
   return Number.isFinite(n) && n >= 0 ? n : "invalid";
 };
 
-export type TripFilterErrors = Partial<Record<"from" | "to" | "minDistanceKm" | "maxDistanceKm", string>>;
+export type TripFilterErrors = Partial<Record<"minDistanceKm" | "maxDistanceKm", string>>;
 
-/** Client checks that mirror the spec, so an invalid request is never sent. */
-export function validateTripFilters(form: TripFilterForm, now: Date): TripFilterErrors {
+/**
+ * Client checks that mirror the spec, so an invalid request is never sent. Covers the non-date filters: the date range
+ * is validated by the DateRangePicker, which never hands over an empty or reversed range.
+ */
+export function validateTripFilters(form: TripFilterForm): TripFilterErrors {
   const errors: TripFilterErrors = {};
-  const from = form.from ? istInputToDate(form.from) : null;
-  const to = form.to ? istInputToDate(form.to) : null;
-  if (form.from && !from) errors.from = "Enter a valid start date and time.";
-  if (form.to && !to) errors.to = "Enter a valid end date and time.";
-  if (from && from.getTime() > now.getTime()) errors.from = "The start is in the future.";
-  if (from && to && from.getTime() >= to.getTime()) errors.to = "The end must be after the start.";
   const min = parseDistance(form.minDistanceKm);
   const max = parseDistance(form.maxDistanceKm);
   if (min === "invalid") errors.minDistanceKm = "Enter 0 or more.";
@@ -94,14 +87,12 @@ const positiveId = (v: string) => (/^\d{1,15}$/.test(v) && Number(v) > 0 ? Numbe
 
 /**
  * GET /reports/trips query for a validated form. Blank fields are omitted (the server applies its defaults); `from`
- * and `to` are UTC ISO instants via toISOString(). `status` and `sort` are never sent: the spec documents no values.
+ * and `to` are the range's IST calendar days as [start of From day, start of the day after To day), e.g.
+ * "2026-12-07T00:00:00+05:30". A preset is resolved on `now`'s IST day. `status` and `sort` are never sent: the spec
+ * documents no values.
  */
-export function tripListQuery(form: TripFilterForm, pageNumber: number, pageSize: number): TripListQuery {
-  const q: TripListQuery = { pageNumber, pageSize };
-  const from = form.from ? istInputToDate(form.from) : null;
-  const to = form.to ? istInputToDate(form.to) : null;
-  if (from) q.from = from.toISOString();
-  if (to) q.to = to.toISOString();
+export function tripListQuery(form: TripFilterForm, pageNumber: number, pageSize: number, now: Date): TripListQuery {
+  const q: TripListQuery = { pageNumber, pageSize, ...dayRangeQuery(form.range, now) };
   const vehicleId = positiveId(form.vehicleId);
   if (vehicleId !== undefined) q.vehicleId = vehicleId;
   const driverId = positiveId(form.driverId);
