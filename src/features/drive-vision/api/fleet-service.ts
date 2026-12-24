@@ -22,6 +22,7 @@ import type {
   DeviceDto,
   DeviceListQuery,
   DeviceModelDto,
+  EmbedDto,
   GroupDto,
   ObjectTypeDto,
   ProtocolDto,
@@ -231,9 +232,22 @@ export const fleetService = {
     return toList(await api.get<ExportDto[]>("/video/exports", { query: { ...query }, signal }));
   },
 
+  /** GET /api/v1/video/exports/{id} → ApiResponseExportDto. One clip job's current status (polled while it uploads). */
+  async getExport(id: number, signal?: AbortSignal): Promise<ExportDto> {
+    return (await api.get<ExportDto>(`/video/exports/${id}`, { signal })).data ?? {};
+  },
+
   /** POST /api/v1/video/exports → ApiResponseExportDto. Starts a vendor clip job. */
   async requestExport(body: ExportRequest): Promise<ExportDto> {
     return (await api.post<ExportDto>("/video/exports", body)).data ?? {};
+  },
+
+  /**
+   * GET /api/v1/video/embed {deviceId} → ApiResponseEmbedDto (video.live or video.playback): the device's terminal
+   * number and a fresh vendor player token (valid about five minutes). Request it again for every playback.
+   */
+  async videoEmbed(deviceId: number, signal?: AbortSignal): Promise<EmbedDto> {
+    return (await api.get<EmbedDto>("/video/embed", { query: { deviceId }, signal })).data ?? {};
   },
 
   // ── Commands (read-only) ───────────────────────────────────────────────────

@@ -163,6 +163,9 @@ const OFF_SPEC_QUERY = [
   // DriverRequest.password / locale / timezone, and DriverDto.locale / timezone where the server returns them.
   /^(POST \/api\/v1\/drivers|PUT \/api\/v1\/drivers\/\{id\}) body\.(password|locale|timezone): field sent by the frontend is not in the V10 request schema/,
   /\/api\/v1\/drivers?[^ ]* data(\[\])?(\.driver)?\.(locale|timezone): field read by the frontend is not in the V10 response schema/,
+  // Historical Video playback: RecordingDto.videoFormat (vendor player format code) comes back from the recordings API
+  // but isn't in the V10 RecordingDto schema; the player falls back to 98 (H264) when it is absent.
+  /^GET \/api\/v1\/devices\/\{id\}\/recordings data\[\]\.videoFormat: field read by the frontend is not in the V10 response schema/,
   /\.(originLat|originLon|originRadiusM|destinationLat|destinationLon|destinationRadiusM|driverStartedAt|systemStartedAt|driverCompletedAt|systemCompletedAt|startMethod|completionMethod|gpsStatus|gpsCheckedAt|shiftId|originPlaceId|destinationPlaceId|waypoints|routePolyline|estimatedDistanceM|estimatedDurationS|destinationDwellSeconds|arrivalStatus|arrivalDetectedAt|arrivalNotifiedAt|arrivalRespondedAt|dispatches|activeDispatchId|activeVendorTrip): field (read|sent) by the frontend is not in the V10 (response|request) schema/,
 ];
 
@@ -296,6 +299,8 @@ const CASES = [
   ["recording calendar", (s) => s.fleet.recordingCalendar(7, "2026-10"), { method: "GET", path: "/api/v1/devices/7/recording-calendar", query: { month: "2026-10" } }],
   ["recordings", (s) => s.fleet.recordings(7, { ...W, channel: 1 }), { method: "GET", path: "/api/v1/devices/7/recordings", query: { ...W, channel: "1" } }],
   ["video exports", (s) => s.fleet.listExports({ deviceId: 7, pageNumber: 1, pageSize: 20 }), { method: "GET", path: "/api/v1/video/exports", query: { deviceId: "7", pageNumber: "1", pageSize: "20" } }],
+  ["video export status", (s) => s.fleet.getExport(5), { method: "GET", path: "/api/v1/video/exports/5" }],
+  ["video embed", (s) => s.fleet.videoEmbed(7), { method: "GET", path: "/api/v1/video/embed", query: { deviceId: "7" } }],
   ["video export request", (s) => s.fleet.requestExport({ deviceId: 7, channel: 1, ...W }), { method: "POST", path: "/api/v1/video/exports", body: { deviceId: 7, channel: 1, ...W } }],
   ["command types", (s) => s.fleet.commandTypes(), { method: "GET", path: "/api/v1/commands/types" }],
   ["commands", (s) => s.fleet.listCommands({ type: "REBOOT", deviceId: 7, pageNumber: 1, pageSize: 20 }), { method: "GET", path: "/api/v1/commands", query: { type: "REBOOT", deviceId: "7", pageNumber: "1", pageSize: "20" } }],

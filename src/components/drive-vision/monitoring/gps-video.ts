@@ -23,3 +23,30 @@ export function gpsVideoUrl({ terminalNo, channels, token, now }: { terminalNo: 
   const config = enc({ url: GPS_VIDEO_WS, apiToken: token, apiName: "", lang: "en" });
   return `${GPS_VIDEO_ORIGIN}/#/videoapi/real?param=${param}&config=${config}&controls=play,fullscreen,record,mute,screenshot,HD&videoFormat=98&isSleep=0&countdown=0&t=${now}`;
 }
+
+/** Vendor player video format for H264, used when a recording doesn't say. */
+export const GPS_VIDEO_FORMAT_H264 = 98;
+
+export interface GpsPlaybackInput {
+  terminalNo: string;
+  /** Short-lived token from GET /video/embed (never NEXT_PUBLIC_GPS_VIDEO_API_TOKEN). */
+  token: string;
+  /** Unique per playback request. */
+  apiName: string;
+  channel: number;
+  /** YYYYMMDDHHmmss, device wall-clock time. */
+  begintime: string;
+  endtime: string;
+  datatype: number;
+  codetype: number;
+  videoFormat: number;
+  now: number;
+}
+
+/** The vendor player URL for one recorded segment (Historical Video playback, `#/videoapi/rec`). */
+export function gpsPlaybackUrl(i: GpsPlaybackInput): string {
+  const enc = (v: unknown) => encodeURIComponent(JSON.stringify(v));
+  const param = enc({ device: i.terminalNo, channel: i.channel, begintime: i.begintime, endtime: i.endtime, datatype: i.datatype, codetype: i.codetype, protocolType: 1 });
+  const config = enc({ url: GPS_VIDEO_WS, apiToken: i.token, apiName: i.apiName, lang: "en" });
+  return `${GPS_VIDEO_ORIGIN}/#/videoapi/rec?param=${param}&config=${config}&videoFormat=${i.videoFormat}&isSleep=0&countdown=0&t=${i.now}`;
+}

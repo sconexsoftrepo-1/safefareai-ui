@@ -826,6 +826,25 @@ export interface RecordingDto {
   dataType?: number;
   streamType?: number;
   fileSizeMb?: number;
+  /** Vendor player video format code (not in the OpenAPI spec yet); playback uses 98 = H264 when absent. */
+  videoFormat?: number | null;
+}
+
+/** SdkTokenDto — short-lived vendor video token (about five minutes). */
+export interface SdkTokenDto {
+  token?: string;
+  createdAt?: string;
+  expiresAt?: string;
+}
+
+/** EmbedDto (GET /video/embed) — what the vendor player needs for one device. */
+export interface EmbedDto {
+  demoUrl?: string;
+  docUrl?: string;
+  token?: SdkTokenDto;
+  deviceId?: number;
+  terminalNo?: string;
+  cameraCount?: number;
 }
 
 /** ExportRequest — deviceId, channel (1–16), from, to required; dataType 0–2 and streamType 1–2 optional (codes undocumented). */
@@ -846,7 +865,7 @@ export interface ExportDto {
   endTime?: string;
   dataType?: number;
   streamType?: number;
-  /** Values undocumented. */
+  /** Not in the spec; the backend reports UPLOADING (device uploading), READY (url usable) and FAILED (see error). */
   status?: string;
   vendorStatus?: number;
   url?: string;
