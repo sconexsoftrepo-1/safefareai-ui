@@ -17,6 +17,20 @@ test("GV url: same format as the vendor's real-time video link (device, channels
   );
 });
 
+test("GV playback url: #/videoapi/rec with the recording's param and the embed token's config, JSON URI-encoded", () => {
+  const url = v.gpsPlaybackUrl({ terminalNo: "71080050829", token: "tok-1", apiName: "safefare-rec-7-1-x", channel: 2, begintime: "20261220100000", endtime: "20261220100500", datatype: 0, codetype: 1, videoFormat: 98, now: 1793708295282 });
+  const [base, query] = url.split("?");
+  assert.equal(base, "https://y.gpstracktech.com/#/videoapi/rec");
+  const q = new URLSearchParams(query);
+  assert.deepEqual(JSON.parse(q.get("param")), { device: "71080050829", channel: 2, begintime: "20261220100000", endtime: "20261220100500", datatype: 0, codetype: 1, protocolType: 1 });
+  assert.deepEqual(JSON.parse(q.get("config")), { url: "wss://y.gpstracktech.com/videows/", apiToken: "tok-1", apiName: "safefare-rec-7-1-x", lang: "en" });
+  assert.equal(q.get("videoFormat"), "98");
+  assert.equal(q.get("isSleep"), "0");
+  assert.equal(q.get("countdown"), "0");
+  assert.equal(q.get("t"), "1793708295282");
+  assert.ok(url.includes("param=" + encodeURIComponent(q.get("param"))), "param is encodeURIComponent(JSON.stringify(...))");
+});
+
 test("GV channels: 1..cameraCount, else the vendor default four", () => {
   assert.equal(JSON.stringify(v.videoChannels(2)), JSON.stringify([1, 2]));
   assert.equal(JSON.stringify(v.videoChannels(undefined)), JSON.stringify([1, 2, 3, 4]));

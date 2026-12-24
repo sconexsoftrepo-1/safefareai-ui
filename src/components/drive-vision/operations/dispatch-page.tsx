@@ -30,6 +30,8 @@ import { useActionGate, useCan } from "@/features/drive-vision/access/use-access
 import { TenantRequiredButton } from "../shared/tenant-required";
 import { usePickers } from "./use-pickers";
 import { IN_PROGRESS_MESSAGE, dispatchSwapState } from "./leave-swap-workflow";
+import { ApproveSwapDialog } from "./approve-swap-dialog";
+import { NOTE_MAX, canDecideSwap, decisionErrorAction, replacementLabel } from "./swap-approval-model";
 import { JourneyWorkspace } from "./journey-workspace";
 import { JourneyPanel } from "./journey-detail";
 import { SegmentReviewPanel } from "./segment-review-panel";
@@ -289,26 +291,43 @@ function ConflictsPanel({ range, version, onOpen }: { range: { from: string; to:
 function SwapsPanel({ version, onChanged }: { version: number; onChanged: () => void }) {
   const [page, setPage] = useState(1);
   const q = useApiQuery(`dispatch:swaps:${page}:${version}`, () => operationsService.listSwaps({ pageNumber: page, pageSize: PAGE_SIZE }));
-  const [pending, setPending] = useState<{ swap: SwapRequestDto; decision: "approve" | "reject" } | null>(null);
+  const [approving, setApproving] = useState<SwapRequestDto | null>(null);
+  const [rejecting, setRejecting] = useState<SwapRequestDto | null>(null);
   const canDecide = useCan("swaps.decide");
   const [note, setNote] = useState("");
 
-  async function decide() {
-    if (!pending?.swap.id) return;
+  /** POST /swap-requests/{id}/reject { note? }. A 409 means it was decided elsewhere: close and reload. */
+  async function reject() {
+    if (!rejecting?.id) return;
+    const n = note.trim();
     try {
-      const res = await operationsService.decideSwap(pending.swap.id, pending.decision, note.trim() ? { note: note.trim() } : {});
-      toast.success(pending.decision === "approve" ? "Swap approved" : "Swap rejected", { description: res.status ? `Server status: ${res.status}` : undefined });
+      await operationsService.decideSwap(rejecting.id, "reject", n ? { note: n } : {});
+      toast.success("Swap rejected", { description: "The trip stays with the same driver." });
       setNote("");
       onChanged();
     } catch (err) {
-      toast.error("The server rejected the decision", { description: describeApiError(err) });
+      const action = decisionErrorAction(err);
+      toast.error(action.closeAndReload ? "This swap can't be rejected any more" : "The server didn't accept the decision", { description: action.message });
+      if (action.closeAndReload) {
+        setNote("");
+        onChanged();
+        return;
+      }
       throw err;
     }
   }
 
   const columns: DataTableColumn<SwapRequestDto>[] = [
     { id: "dispatch", header: "Dispatch", cell: (s) => <span className="font-medium">{s.dispatchTitle ?? `Dispatch ${s.dispatchId}`}</span> },
-    { id: "drivers", header: "From → to", cell: (s) => `${s.fromDriverName ?? "—"} → ${s.toDriverName ?? "any"}` },
+    {
+      id: "drivers",
+      header: "From → to",
+      cell: (s) => (
+        <span>
+          {s.fromDriverName ?? "—"} → <span className={s.toDriverName || typeof s.toDriverId === "number" ? undefined : "text-ink-muted italic"}>{replacementLabel(s)}</span>
+        </span>
+      ),
+    },
     { id: "when", header: "Scheduled", hideBelow: "md", cell: (s) => <span className="tabular">{time(s.scheduledStart)}</span> },
     { id: "reason", header: "Reason", hideBelow: "lg", cell: (s) => <span className="line-clamp-2 text-ink-muted">{s.reason ?? "—"}</span> },
     { id: "status", header: "Status", cell: (s) => <Status value={s.status} /> },
@@ -317,16 +336,16 @@ function SwapsPanel({ version, onChanged }: { version: number; onChanged: () => 
       header: "Decision",
       align: "right",
       cell: (s) =>
-        s.decidedAt ? (
-          <span className="text-xs text-ink-muted">{time(s.decidedAt)}</span>
+        !canDecideSwap(s) ? (
+          <span className="text-xs text-ink-muted">{s.decidedAt ? time(s.decidedAt) : "—"}</span>
         ) : !canDecide ? (
           <span className="text-xs text-ink-muted">Pending</span>
         ) : (
           <span className="inline-flex gap-1">
-            <Button size="sm" variant="outline" onClick={() => setPending({ swap: s, decision: "reject" })}>
+            <Button size="sm" variant="outline" onClick={() => setRejecting(s)}>
               Reject
             </Button>
-            <Button size="sm" onClick={() => setPending({ swap: s, decision: "approve" })}>
+            <Button size="sm" onClick={() => setApproving(s)}>
               Approve
             </Button>
           </span>
@@ -353,18 +372,19 @@ function SwapsPanel({ version, onChanged }: { version: number; onChanged: () => 
           emptyDescription="The server returned no swap requests."
         />
       )}
+      <ApproveSwapDialog swap={approving} onClose={() => setApproving(null)} onChanged={onChanged} />
       <ConfirmDialog
-        open={pending !== null}
-        onOpenChange={(o) => !o && (setPending(null), setNote(""))}
-        tone={pending?.decision === "reject" ? "danger" : "default"}
-        title={pending?.decision === "approve" ? "Approve this swap?" : "Reject this swap?"}
-        description={pending ? `${pending.swap.dispatchTitle ?? `Dispatch ${pending.swap.dispatchId}`}: ${pending.swap.fromDriverName ?? "—"} → ${pending.swap.toDriverName ?? "any driver"}. The server applies the decision and any reassignment.` : undefined}
-        confirmLabel={pending?.decision === "approve" ? "Approve" : "Reject"}
-        confirmDisabled={note.length > 500}
-        onConfirm={decide}
+        open={rejecting !== null}
+        onOpenChange={(o) => !o && (setRejecting(null), setNote(""))}
+        tone="danger"
+        title="Reject this swap?"
+        description={rejecting ? `${rejecting.dispatchTitle ?? `Dispatch ${rejecting.dispatchId}`}: the trip stays with ${rejecting.fromDriverName ?? "the same driver"}.` : undefined}
+        confirmLabel="Reject"
+        confirmDisabled={note.length > NOTE_MAX}
+        onConfirm={reject}
       >
-        <FormField id="swap-note" label="Note (optional)" error={note.length > 500 ? "Use 500 characters or fewer." : undefined}>
-          <Textarea id="swap-note" rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+        <FormField id="swap-note" label="Note (optional)" error={note.length > NOTE_MAX ? `Use ${NOTE_MAX} characters or fewer.` : undefined}>
+          <Textarea id="swap-note" rows={2} maxLength={NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} />
         </FormField>
       </ConfirmDialog>
     </Panel>

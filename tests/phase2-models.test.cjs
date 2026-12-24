@@ -162,6 +162,67 @@ test("recording calendar: only valid day numbers for the month are used", () => 
   same([...video.calendarDayKeys("2026-10", null)], []);
 });
 
+test("playback times: always IST — +05:30 keeps its digits, other offsets are the same instant in IST, no offset is kept", () => {
+  assert.equal(video.vendorTime("2026-12-20T10:15:30+05:30"), "20261220101530");
+  assert.equal(video.vendorTime("2026-12-20T10:15:30.250+0530"), "20261220101530");
+  assert.equal(video.vendorTime("2026-12-20T10:15:30"), "20261220101530");
+  assert.equal(video.vendorTime("2026-12-20 10:15"), "20261220101500");
+  assert.equal(video.vendorTime("2026-12-20T04:45:30Z"), "20261220101530");
+  assert.equal(video.vendorTime("2026-12-31T20:00:00+00:00"), "20270101013000");
+  assert.equal(video.vendorTime("2026-12-20T10:15:30-04:00"), "20261220194530");
+  assert.equal(video.vendorTime("2026-12-22T13:31:00+08:00"), "20261222110100");
+  assert.equal(video.vendorTime("2026-12-22T11:01:00+05:30"), "20261222110100");
+  assert.equal(video.vendorTime("2026/12/20 10:15:30"), "20261220101530");
+  assert.equal(video.vendorTime("20261220101530"), "20261220101530");
+  assert.equal(video.vendorTime("20261320101530"), null);
+  for (const bad of [undefined, null, "", "yesterday", "2026-02-30T10:00:00", "2026-12-20T24:00:00", 1700000000]) assert.equal(video.vendorTime(bad), null);
+});
+
+test("playback parameters per recording: channel, times, data/stream type, video format (98 when absent)", () => {
+  same(video.playbackFor({ channel: 2, beginTime: "2026-12-20T10:00:00+05:30", endTime: "2026-12-20T10:05:00+05:30", dataType: 1, streamType: 2, videoFormat: 97 }), {
+    channel: 2, begintime: "20261220100000", endtime: "20261220100500", datatype: 1, codetype: 2, videoFormat: 97,
+  });
+  same(video.playbackFor({ channel: 1, beginTime: "2026-12-20T10:00:00+05:30", endTime: "2026-12-20T10:05:00+05:30", dataType: 0, streamType: 1, videoFormat: null }).videoFormat, 98);
+  same(video.playbackFor({ channel: 1, beginTime: "2026-12-20T10:00:00+05:30", endTime: "2026-12-20T10:05:00+05:30" }), {
+    channel: 1, begintime: "20261220100000", endtime: "20261220100500", datatype: 0, codetype: 1, videoFormat: 98,
+  });
+  for (const rec of [{ channel: 0, beginTime: "2026-12-20T10:00:00+05:30", endTime: "2026-12-20T10:05:00+05:30" }, { channel: 1, beginTime: "2026-12-20T10:05:00+05:30", endTime: "2026-12-20T10:00:00+05:30" }, { channel: 1 }]) {
+    assert.equal(video.playbackFor(rec), null);
+  }
+  assert.notEqual(video.playbackApiName(7, 1, "a"), video.playbackApiName(7, 1, "b"));
+});
+
+test("export request carries the recording's own dataType / streamType when valid", () => {
+  const rec = { channel: 1, beginTime: "2026-12-22T11:01:00+05:30", endTime: "2026-12-22T11:04:00+05:30" };
+  same(video.exportRequestFor({ ...rec, dataType: 0, streamType: 1 }, 1215), { deviceId: 1215, channel: 1, from: rec.beginTime, to: rec.endTime, dataType: 0, streamType: 1 });
+  same(video.exportRequestFor({ ...rec, dataType: 7, streamType: 0 }, 1215), { deviceId: 1215, channel: 1, from: rec.beginTime, to: rec.endTime });
+});
+
+test("export status: UPLOADING polls, READY downloads, FAILED shows the error; unknown values aren't polled", () => {
+  for (const s of ["UPLOADING", "uploading", "REQUESTED"]) assert.equal(video.exportPhase(s), "pending");
+  assert.equal(video.exportPhase("READY"), "ready");
+  assert.equal(video.exportPhase("FAILED"), "failed");
+  for (const s of [undefined, null, "", "ARCHIVED"]) assert.equal(video.exportPhase(s), "other");
+  assert.equal(video.exportStatusLabel("UPLOADING"), "Uploading");
+  assert.equal(video.exportStatusLabel("READY"), "Ready");
+  assert.equal(video.exportStatusLabel("FAILED"), "Failed");
+  assert.equal(video.exportStatusLabel(undefined), "No status");
+  assert.ok(video.EXPORT_POLL_MS >= 5000 && video.EXPORT_POLL_MS <= 10000, "polled every 5–10 s");
+});
+
+test("clip file name: vehicle, IST date, time range and channel; safe characters only", () => {
+  assert.equal(video.clipFileBase("Demo Truck AP01", { id: 3, channel: 1, startTime: "2026-12-22T05:31:00Z", endTime: "2026-12-22T11:04:00+05:30" }), "Demo-Truck-AP01_2026-12-22_1101-1104_ch1");
+  assert.equal(video.clipFileBase("a/b:c*?", { id: 9, channel: 2 }), "a-b-c_clip-9_ch2");
+  assert.equal(video.clipFileBase("", { id: 9 }), "vehicle_clip-9");
+});
+
+test("duplicate guard: same channel and instants, whatever the offset spelling", () => {
+  const job = { channel: 1, startTime: "2026-12-22T05:31:00Z", endTime: "2026-12-22T05:34:00Z" };
+  assert.equal(video.sameSegment(job, { channel: 1, from: "2026-12-22T11:01:00+05:30", to: "2026-12-22T11:04:00+05:30" }), true);
+  assert.equal(video.sameSegment(job, { channel: 2, from: "2026-12-22T11:01:00+05:30", to: "2026-12-22T11:04:00+05:30" }), false);
+  assert.equal(video.sameSegment({ channel: 1 }, { channel: 1, from: "2026-12-22T11:01:00+05:30", to: "2026-12-22T11:04:00+05:30" }), false);
+});
+
 test("channels and export requests", () => {
   same(video.channelOptions({ cameraLines: [3, 1, 1, 17, 0], cameraCount: 8 }), [1, 3]);
   same(video.channelOptions({ cameraCount: 4 }), [1, 2, 3, 4]);
